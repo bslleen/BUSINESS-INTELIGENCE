@@ -1,0 +1,540 @@
+# PLAN.md: Airport Baggage Claim, Modeling & Simulation Project
+
+## How to use this file with Claude Code
+
+- Create an empty folder, put this file in it as PLAN.md, then open Claude Code there.
+- Start with: "Read PLAN.md. Implement Phase 0 and Phase 1 only, then stop and show me how to run it."
+- Do one phase at a time: "Implement Phase N from PLAN.md." Check the acceptance criteria before you continue.
+- If Claude Code wants to change a design decision, have it update this file first.
+
+## 1. Goal
+
+Model the full chain from aircraft on-blocks to passenger leaving with their bags. Use discrete-event simulation to find out why passengers wait at the carousel and which changes reduce that wait.
+
+**Research question:** Which operational changes (staff, carts, priority handling, carousel allocation, passport capacity) reduce average and worst-case passenger waiting time at baggage claim, and by how much?
+
+**Deliverables:**
+
+- A SimPy simulation engine with configurable parameters (YAML)
+- A high-quality animated visualization (2D top-down airport) that replays the simulation
+- An analysis dashboard (Streamlit) to run scenarios, replications and charts
+- Validation against queueing theory (M/M/c / Erlang C, Little's law)
+- Formal models from the course (Chapter I tools): finite state machines, a Petri net, a Markov chain and a queueing model of the system, each with a diagram and a small executable version
+- Random number generator tests (course Chapter III): chi-square, Kolmogorov–Smirnov, runs and autocorrelation
+- Exported figures, an MP4 demo video, and a report skeleton that follows the course's modeling method
+
+### Course alignment
+
+This project is for the *Modélisation et simulation* module (Pr. M. N. Kouahla, Université 8 Mai 1945 Guelma, 4th year engineering, AI track). The project must visibly use the course's vocabulary and structure:
+
+| Course item | Where it appears in this project |
+|---|---|
+| Ch. I: Definitions (système, modèle, simulation) | Report §1, with the baggage hall as the système |
+| Ch. I: Classification (static/dynamic, deterministic/stochastic, discrete/continuous/hybrid) | §4.6 and report §2 |
+| Ch. I: Modeling method (6 iterative steps) | Report outline follows the 6 steps exactly (§10) |
+| Ch. I: Modeling tools: automates finis, chaînes de Markov, réseaux de Petri, files d'attente | §4.7 to §4.10, `src/baggage/formal/` |
+| Ch. I: Bank queue example (p. 19) | Passport control is modeled the same way, as M/M/c |
+| Ch. II: Performance evaluation (math methods vs simulation) | Compare Erlang C results with simulation results (§8) |
+| Ch. III: Discrete-event simulation, sampling, PRNG, PRNG tests, analysis and validation | Engine, `distributions.py`, `rngtests.py`, §7 and §8 |
+| Ch. IV: Graphics and simulation | Pygame animation (§6) |
+| Ch. V: Simulation language | SimPy (Python), with a comparison table to Arena/AnyLogic in the report |
+
+## 2. Tech stack
+
+| Purpose | Choice |
+|---|---|
+| Language | Python 3.11+ |
+| Simulation engine | simpy |
+| Randomness | `numpy.random.Generator`, one stream per process (common random numbers) |
+| Data | pandas |
+| Stats | scipy.stats (t-intervals, paired tests) |
+| Animation | pygame-ce (replays a recorded event trace) |
+| Video export | imageio[ffmpeg] |
+| Dashboard | streamlit + plotly |
+| Static figures | matplotlib |
+| Config | pyyaml + pydantic (validated configs) |
+| Tests | pytest |
+
+**Key architecture decision:** the simulation and the visualization are decoupled. The engine writes an event trace (JSON/Parquet). The visualizer replays it with smooth interpolation, so the animation never slows down the model and can be paused, sped up or rewound.
+
+```
+config.yaml ──► SimPy engine ──► trace.parquet + kpis.json
+                                   │
+                ┌──────────────────┼──────────────────┐
+                ▼                  ▼                  ▼
+        Pygame animation    Streamlit dashboard    Report figures
+```
+
+## 3. Repository structure
+
+```
+baggage-sim/
+├── PLAN.md
+├── README.md
+├── pyproject.toml
+├── configs/
+│   ├── baseline.yaml
+│   └── scenarios/
+│       ├── s1_more_agents.yaml
+│       ├── s2_bigger_carts.yaml
+│       ├── s3_priority_first.yaml
+│       ├── s4_two_flights_same_belt.yaml
+│       ├── s5_two_flights_two_belts.yaml
+│       ├── s6_fast_passport.yaml
+│       └── s7_slow_passport.yaml
+├── src/baggage/
+│   ├── __init__.py
+│   ├── config.py          # pydantic models + YAML loader + scenario merge (override baseline)
+│   ├── distributions.py   # parse "tri(3,4,6)", "exp(75)", "norm(5,1.5)", "const(2)"
+│   ├── entities.py        # Flight, Passenger, Bag, Cart dataclasses
+│   ├── carousel.py        # analytic conveyor-loop model
+│   ├── model.py           # SimPy processes (ramp, carts, belt, passport, passengers)
+│   ├── trace.py           # event recorder → DataFrame → parquet/json
+│   ├── kpis.py            # compute KPIs from a trace
+│   ├── experiment.py      # replications, CRN, confidence intervals, scenario comparison
+│   ├── theory.py          # Erlang C, M/M/c formulas for validation
+│   ├── rngtests.py        # chi-square, KS, runs, autocorrelation tests on the generators
+│   ├── formal/
+│   │   ├── fsm.py         # passenger & bag finite state machines (states, events, transition table)
+│   │   ├── petri.py       # small Petri net engine + the baggage-claim net
+│   │   ├── markov.py      # birth–death CTMC for passport control, steady-state solver
+│   │   └── diagrams.py    # export FSM / Petri / Markov diagrams (Graphviz .dot → PNG/SVG)
+│   └── cli.py             # `baggage run|compare|viz|video|formal|rngtest`
+├── viz/
+│   ├── app.py             # pygame entry point
+│   ├── layout.py          # coordinates of apron, roads, booths, carousels
+│   ├── interpolate.py     # entity position at time t, from the trace
+│   ├── render.py          # drawing: aircraft, carts, bags, people, belt
+│   ├── hud.py             # clock, counters, live mini-charts, legend
+│   └── assets/            # fonts (e.g. Inter), optional icons
+├── dashboard/
+│   └── streamlit_app.py
+├── tests/
+├── outputs/               # traces, figures, videos (gitignored)
+└── report/
+    ├── report_outline.md
+    └── figures/
+```
+
+CLI commands to provide:
+
+```
+baggage run --config configs/baseline.yaml --seed 1           # one run → trace + KPIs
+baggage compare --scenarios configs/scenarios/*.yaml --reps 30
+baggage viz --trace outputs/baseline_seed1.parquet            # animated replay
+baggage viz --compare A.parquet B.parquet                     # split-screen
+baggage video --trace ... --out outputs/demo.mp4 --speed 30
+baggage formal --out report/figures/                          # FSM, Petri net, Markov diagrams + checks
+baggage rngtest --n 100000                                    # PRNG test report
+streamlit run dashboard/streamlit_app.py
+```
+
+Extra dependency: graphviz (Python package + system binary) for the formal-model diagrams.
+
+## 4. Conceptual model
+
+### 4.1 Process flow
+
+```
+BAG SIDE
+Aircraft on-blocks → door/hold opening delay → agents unload bags into carts
+  → cart full (or hold empty) → tractor drives cart to baggage hall
+  → loaders put bags on carousel (blocked if belt full) → bag circulates
+  → owner picks it up (or misses it → goes around again)
+
+PASSENGER SIDE
+Aircraft on-blocks → deplaning (rate-limited, 1 door) → walk to passport control
+  → queue + service at c booths → walk to assigned carousel
+  → wait at a random spot along the belt → pick up all own bags → exit
+  (passengers with 0 bags skip the carousel)
+```
+
+### 4.2 Entities and attributes
+
+- **Flight:** id, aircraft type, on-blocks time, n_pax, assigned carousel, color
+- **Passenger:** id, flight, n_bags, priority flag, timestamps for every state change, belt position
+- **Bag:** id, owner, flight, priority flag, timestamps (unloaded, on cart, cart departs, arrives in hall, on belt, picked)
+- **Cart:** id, capacity, bags, trips
+- **Resources:** ramp agents (`simpy.Resource`), tractors/carts, belt loaders, passport booths, belt capacity (`simpy.Container` or counter)
+
+### 4.3 Carousel model (important, keep it analytic)
+
+The carousel is a closed loop of length L (m) moving at speed v (m/s), with a loading point at position 0 and a max number of bags `belt_capacity`.
+
+- A bag loaded at time t0 is at position x(t) = ((t - t0) * v) mod L.
+- A passenger stands at position p (uniform on the loop, or cluster near the entrance: configurable).
+- The next time the bag passes p after time t is computed exactly. When it passes and the owner is there, the owner picks it up with probability `p_grab` (default 0.85). Otherwise it goes round again.
+- When the owner arrives after the bag is already on the belt, schedule an event at the next pass.
+- If the belt is full, loaders wait (blocking). This should appear in the KPIs.
+
+Because positions are analytic, the visualizer can draw every bag on the belt exactly, with no need to log each step.
+
+### 4.4 Default parameters (baseline.yaml)
+
+All values are configurable. Put the source or assumption next to each one in the YAML comments, and use them in the report's data section.
+
+```yaml
+seed: 1
+sim:
+  horizon_min: 180
+  time_unit: seconds
+flights:
+  - id: AH1001
+    aircraft: A320
+    on_blocks_min: 0
+    n_pax: 160
+    carousel: 1
+passengers:
+  bags_per_pax: {0: 0.25, 1: 0.55, 2: 0.20}   # discrete distribution
+  priority_share: 0.10
+  deplane_rate_per_min: 18
+  walk_to_passport: "norm(300, 90)"           # s, truncated at 60
+  walk_to_carousel: "tri(60, 90, 150)"        # s
+  grab_probability: 0.85
+  position_on_belt: uniform                    # or 'near_entrance'
+passport:
+  booths: 4
+  service: "exp(75)"                          # s, mean
+ramp:
+  door_open_delay: "tri(120, 180, 300)"       # s after on-blocks
+  agents: 3
+  unload_per_bag: "tri(5, 8, 14)"             # s per bag per agent
+  priority_first: false
+carts:
+  count: 3
+  capacity: 40
+  travel_to_hall: "tri(180, 240, 360)"        # s
+  return_trip: "tri(150, 200, 300)"
+  dispatch_rule: full_or_hold_empty           # or 'timer' with dispatch_after_s
+belt_loading:
+  loaders: 2
+  load_per_bag: "tri(3, 4, 6)"                # s
+carousels:
+  - id: 1
+    length_m: 70
+    speed_mps: 0.45
+    capacity_bags: 120
+```
+
+#### 4.4.1 Config conventions (decided in Phase 1)
+
+- **Distribution strings.** Supported forms: `const(x)`, `unif(a, b)`, `exp(mean)`, `tri(min, mode, max)`, `norm(mean, sd)`. Any of them can take optional keyword bounds `min=` / `max=` for truncation, e.g. `"norm(300, 90, min=60)"`. Truncation is done by rejection sampling (resample until the value is inside the bounds), which gives an exact truncated distribution. `exp` and `tri` are sampled by the inverse-transform method (course Ch. III, échantillonnage).
+- **Scenario inheritance.** A scenario file starts with `extends: ../baseline.yaml` (path relative to the scenario file), plus `name` and `description`. The loader deep-merges the scenario on top of its parent: mappings are merged key by key, while **lists replace the parent list entirely** (so a scenario that changes `flights` or `carousels` must list all of them).
+- **Strict keys.** Unknown keys are rejected (a typo such as `agnets: 5` is an error, not silently ignored).
+- **Extra top-level fields:** `name`, `description`, `lang` (`fr` | `en`, default `fr`) and `targets` (reference first-bag / last-bag times, §4.5).
+- **RNG streams.** `RandomStreams(seed)` gives one independent `numpy.random.Generator` per named stream (`"deplane"`, `"passport_service"`, …). Each stream's seed is derived from `(seed, name)` only, so adding a new stream never shifts the numbers of the others (needed for common random numbers, §7).
+
+### 4.5 KPIs
+
+Per passenger:
+
+- **Wait at carousel** = time of last bag picked − arrival at carousel (main KPI)
+- **Total time** = exit − on-blocks
+- Bag-wait vs passport-wait share (which bottleneck dominates)
+
+Per flight:
+
+- First-bag time and last-bag time (from on-blocks). Compare with typical service targets: first bag ≈ 15 min, last bag ≈ 25–30 min for a narrow-body. Keep these targets in the config and call them "reference targets", not official standards.
+- % of passengers waiting > 10 min / > 20 min
+
+System:
+
+- Utilization of agents, carts, loaders and booths
+- Peak and average bags on the belt; belt-full blocking time
+- Peak crowd around each carousel (passengers waiting at once)
+- Passport queue: average length, average wait
+
+### 4.6 Classification of the system (course Ch. I)
+
+| Criterion | Class | Justification |
+|---|---|---|
+| Time | Dynamic | The state (queues, bags on belt, people waiting) changes over time |
+| Uncertainty | Stochastic | Number of bags, service times, walking times and unloading times are random |
+| State space | Discrete (event-driven), with a hybrid element | State changes happen at precise instants (bag on belt, pickup, end of service). The carousel moves continuously, but we treat it analytically, so the simulation stays discrete-event. |
+| Boundaries | From aircraft on-blocks to passenger exit | Check-in, departure flows and transfers are outside the system |
+
+Inputs: flight schedule, number of passengers, bags per passenger, resources (agents, carts, loaders, booths, carousels), time distributions. State variables: passport queue length, bags in hold / on carts / on belt, passengers waiting, busy resources. Outputs: the KPIs in §4.5.
+
+### 4.7 Finite state machines (automates finis)
+
+**Passenger FSM**
+
+```
+ON_BOARD --deplane--> WALKING_TO_PASSPORT --arrive--> IN_QUEUE --start--> AT_BOOTH
+AT_BOOTH --end_service--> WALKING_TO_CAROUSEL --arrive--> WAITING_BAGS
+WALKING_TO_CAROUSEL --[n_bags = 0]--> EXITED
+WAITING_BAGS --pick [remaining > 1]--> WAITING_BAGS
+WAITING_BAGS --pick [remaining = 1]--> EXITED
+```
+
+**Bag FSM**
+
+```
+IN_HOLD --unload--> ON_CART --dispatch--> IN_TRANSIT --arrive--> IN_HALL
+IN_HALL --load--> ON_BELT --pass [owner absent or missed]--> ON_BELT
+ON_BELT --pass [owner present, grab]--> PICKED
+```
+
+Implementation:
+
+- `fsm.py` defines states, events and a transition table for each.
+- Cross-check: replay every trace through the FSMs. Any illegal transition fails the test. This is a strong verification argument for the report.
+- Export both as Graphviz diagrams.
+
+### 4.8 Petri net (réseaux de Petri)
+
+Model the core synchronization: a bag can only be picked when the bag is on the belt AND its owner is waiting.
+
+Places: P_hold, P_cart, P_hall, P_belt, P_pax_passport, P_pax_waiting, P_picked, P_exit, plus resource places R_agents, R_carts, R_loaders, R_booths, R_belt_free (belt capacity). Transitions: unload, dispatch, arrive_hall, load_belt, passport_service, walk_to_belt, pick (inputs: P_belt + P_pax_waiting), exit.
+
+Implementation:
+
+- `petri.py`: a small Petri net engine (marking, enabled transitions, firing, reachability graph for a tiny instance).
+- A coloured/simplified version for the report: use 1 passenger with 2 bags and 1 agent, so the reachability graph stays small enough to draw.
+- Check and report the course's properties on the small instance: bornitude (boundedness) (belt never above capacity), vivacité (liveness) / no deadlock until the final marking, and réversibilité (the net does not return to the initial marking, which is expected for a terminating process; explain why in the report).
+- Optional: a stochastic Petri net version fired with exponential delays, to show the link with Markov chains.
+
+### 4.9 Markov chain (chaîne de Markov)
+
+Passport control with Poisson arrivals (rate λ) and c booths with exponential service (rate μ) is a birth–death continuous-time Markov chain (M/M/c):
+
+- States k = 0, 1, 2, … (number of passengers in passport control)
+- Births λ, deaths min(k, c)·μ
+- `markov.py` builds the truncated generator matrix Q, solves πQ = 0, and compares π with the closed-form M/M/c solution and with the simulation's time-in-state histogram.
+- Diagram of the state graph (first ~8 states) for the report.
+
+### 4.10 Queueing model (files d'attente)
+
+- Passport control: M/M/c (Kendall notation), as in the course's bank example. Compute ρ, P(wait) (Erlang C), Wq, W, Lq, L analytically.
+- Carousel: explain why it is not a standard queue (service depends on the bag arriving, a fork–join synchronization), which is why simulation is needed. This is the key argument for "why simulate instead of using math" (course Ch. II).
+
+## 5. Event trace format
+
+One row per event (store as Parquet, with a JSON export for small runs):
+
+| column | type | example |
+|---|---|---|
+| t | float (s) | 742.3 |
+| entity | str | bag / pax / cart / flight |
+| id | str | B0123 |
+| event | str | see list below |
+| flight | str | AH1001 |
+| ref | str | owner pax id, cart id, booth id, carousel id |
+| x | float | belt position, or other numeric detail |
+
+Events:
+
+- flight: `on_blocks`, `door_open`, `hold_empty`
+- bag: `unloaded`, `on_cart`, `cart_depart`, `arrive_hall`, `on_belt`, `picked`
+- cart: `depart_to_hall`, `arrive_hall`, `unloaded`, `depart_to_apron`, `arrive_apron`
+- pax: `deplaned`, `arrive_passport_queue`, `start_passport`, `end_passport`, `arrive_carousel`, `exit`
+
+A trace header (metadata JSON) stores the config, the seed, and layout hints (carousel lengths and speeds), so the visualizer needs nothing else.
+
+## 6. Visualization spec (the "wow" part)
+
+### 6.1 Window and layout (1600×900, scalable)
+
+Top-down, left to right, following the flow:
+
+```
+┌───────────────┬─────────────────────┬─────────────────────────────┬──────────┐
+│ APRON         │ SERVICE ROAD        │ TERMINAL                    │ HUD      │
+│ aircraft      │ carts drive along   │ passport booths + queue     │ clock    │
+│ silhouette,   │ a curved path       │ (snake queue)               │ speed    │
+│ open hold,    │                     │                             │ counters │
+│ agents        │                     │ BAGGAGE HALL                │ mini-    │
+│ unloading     │                     │ 1–2 oval carousels,         │ charts   │
+│ into carts    │                     │ bags moving, passengers     │ legend   │
+│               │                     │ around them, exit door      │          │
+└───────────────┴─────────────────────┴─────────────────────────────┴──────────┘
+```
+
+### 6.2 Visual style
+
+- Flat, modern, dark theme. Background `#0F172A`, zones as rounded panels with a slightly lighter fill and a soft 1px border, zone titles in small caps.
+- Color by flight (up to 4 flights, a distinct accessible palette). Priority bags get a gold outline.
+- Bags: small rounded rectangles that rotate to follow the belt's direction.
+- Passengers: circles, filled by state:
+  - walking: light gray
+  - in passport queue: blue
+  - waiting at carousel: amber, getting redder as the wait grows (gradient from 0 to 20 min)
+  - got all bags / exiting: green, fading out at the exit
+- Carousel: an oval track with an animated moving texture (dashes scrolling at belt speed), and a fill bar showing occupancy.
+- Carts: a tractor with 1–2 trailers. The stacked-bag icon grows with the load. Carts follow a smooth Bézier path.
+- Aircraft: a simple A320 silhouette drawn from polygons, with the hold door that opens. Agents are small dots moving between the hold and the cart.
+- Anti-aliased shapes (`pygame.gfxdraw`), smooth interpolation, 60 FPS target.
+- Optional "heat" overlay around carousels showing crowd density.
+
+### 6.3 Motion and interpolation
+
+- `interpolate.py` builds, for each entity, a list of time segments (state, start, end, from_xy, to_xy) from the trace.
+- Position at time t uses ease-in-out between waypoints. Queue positions are computed from the queue order at time t.
+- Bags on the belt use the analytic formula from §4.3.
+- Passengers at the carousel stand on a ring just outside the belt at their p position, with small jitter so they don't overlap.
+
+### 6.4 HUD
+
+- Sim clock `T+00:12:34` and real clock (e.g. 02:12) based on on-blocks time
+- Speed indicator (1×, 5×, 10×, 30×, 60×, 120×)
+- Counters: pax deplaned / in passport / waiting / exited; bags unloaded / on belt / picked
+- Live mini-charts (drawn in pygame, last 30 sim-minutes): passengers waiting at carousel, bags on belt, passport queue length
+- First-bag / last-bag markers once reached, green if within target and red if not
+- Legend panel
+
+### 6.5 Controls
+
+| Key | Action |
+|---|---|
+| Space | pause / play |
+| ← / → | seek −/+ 30 s sim time (rewind works because it is a replay) |
+| ↑ / ↓ | speed up / slow down |
+| 1–4 | highlight flight N (dim others) |
+| Click a passenger | highlight that passenger and their bags (draw link lines), show their timeline tooltip |
+| H | toggle heatmap |
+| G | toggle grid/debug overlay (ids, coordinates) |
+| S | screenshot to outputs/ |
+| R | restart |
+
+### 6.6 Split-screen comparison
+
+`baggage viz --compare baseline.parquet s1.parquet` renders two scenarios side by side on the same clock, with a header label on each and the live KPI difference shown in the middle. This is the strongest visual for the presentation.
+
+### 6.7 Video export
+
+Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with optional title card and end card showing the KPIs. Use it in the presentation.
+
+## 7. Experiments and statistics
+
+- **Terminating simulation:** one "flight bank" per run, ending when all passengers have exited. No warm-up needed.
+- **Replications:** R = 30 per scenario by default. Report mean ± 95% CI (t-distribution). Add a check for whether R is enough: compute the half-width relative to the mean, with a target under 5%, and suggest R if it isn't met.
+- **Common random numbers:** replication r uses the same seed across scenarios. Use separate RNG streams per process (arrivals, service, unloading…) so that changing one parameter doesn't shift the other streams.
+- **Comparison:** paired differences vs baseline with a CI. A scenario counts as "significantly better" if the CI is entirely below 0.
+- **Sensitivity analysis:** one-at-a-time sweeps (agents 2→6, cart capacity 20→60, booths 2→8, belt speed 0.3→0.6) with line plots of mean wait and CI bands.
+- **Bottleneck insight** to show in the report: speeding up passport control can increase carousel wait, because passengers arrive before their bags. The model should demonstrate this (scenarios s6 vs s7).
+
+### Scenarios
+
+| id | change vs baseline | question |
+|---|---|---|
+| s0 | baseline | reference |
+| s1 | ramp agents 3 → 5 | Does adding staff help? |
+| s2 | cart capacity 40 → 60, carts 3 → 4 | Is transport the bottleneck? |
+| s3 | priority_first: true | Effect on priority vs others |
+| s4 | 2nd flight (B738, 180 pax) 10 min later, same carousel | Congestion, mixed bags |
+| s5 | same as s4, but on carousel 2 | Value of carousel allocation |
+| s6 | passport booths 4 → 8 | Faster passport: does carousel wait rise? |
+| s7 | passport booths 4 → 2 | Slower passport |
+
+## 8. Verification and validation
+
+**Unit tests (pytest):**
+
+- Conservation: every bag is picked, every passenger exits, and no bag is picked by a non-owner
+- Timestamps are increasing for every entity
+- Belt never exceeds capacity
+- Deterministic mode (all distributions `const`): KPIs match hand-computed values
+- Same seed gives an identical trace (reproducibility)
+
+**Validation (`theory.py` + a notebook/script):**
+
+- Passport control vs M/M/c: run a long passport-only sub-model with Poisson arrivals and exponential service, then compare average wait and queue length with the Erlang C formulas. They should agree within the CI.
+- Little's law on the passport queue and on the carousel waiting area: L = λW, checked against the trace.
+- Face validity: first-bag and last-bag times are in realistic ranges, and the animation "looks right".
+- FSM conformity: every trace is accepted by the passenger and bag FSMs (§4.7).
+- Markov check: steady-state π from `markov.py` matches the simulated time-in-state distribution.
+
+**Random number generator tests (`rngtests.py`, course Ch. III):**
+
+- Generator used: NumPy's PCG64. Also implement a simple linear congruential generator (LCG) as a teaching comparison, including a deliberately bad one (e.g. RANDU) that fails the tests.
+- Tests on U(0,1) samples: chi-square (uniformity, k bins), Kolmogorov–Smirnov, runs test (independence), autocorrelation at lags 1–10, and a 2D/3D scatter of consecutive pairs/triples (RANDU's planes show up clearly).
+- Sampling checks (course "échantillonnage"): verify the exponential, triangular and normal samplers with KS tests against the theoretical CDF. Show the inverse transform method for exponential and triangular in the report.
+- Output: a results table (statistic, p-value, accept/reject at α = 0.05) and figures.
+
+## 9. Dashboard (Streamlit)
+
+Pages:
+
+1. **Single run:** parameter sliders in the sidebar (pre-filled from baseline), Run button, KPI cards, wait histogram, timeline chart (bags on belt, waiting pax, passport queue), per-flight first/last bag, and a "Open animation" button that launches the pygame replay for this trace.
+2. **Scenario comparison:** choose scenarios and R, then run. Shows a table of mean ± CI, a bar chart with CI error bars, box plots of waits, and paired difference vs baseline.
+3. **Sensitivity:** choose a parameter and range, then see the line plot with a CI band.
+4. **Validation:** Erlang C vs simulated passport results, the Little's law check, the Markov steady state, and the PRNG test table with the RANDU scatter.
+   4b. **Formal models:** the FSM, Petri net and Markov diagrams. Include a step-by-step Petri net player for the small instance (click "fire" and watch tokens move).
+5. **Bag Gantt:** one row per bag, bars for each stage (hold → cart → transit → belt → picked), colored by stage. This shows instantly where time goes.
+
+Export buttons: CSV of KPIs, and PNG/SVG of every chart (also saved to `report/figures/`).
+
+## 10. Report skeleton (report/report_outline.md)
+
+Write the report in French by default, using the course's terms. Its structure follows the course's 6-step modeling method:
+
+1. **Introduction:** système, modèle, simulation (course definitions applied to the baggage hall), and why simulate (experiment without risk, test scenarios without disturbing the real airport)
+2. **Définition du problème:** objective and research question, KPIs
+3. **Modèle conceptuel:**
+   - System boundaries, inputs / state variables / outputs
+   - Classification of the system (§4.6 table)
+   - Flowchart (Mermaid)
+   - Outils de modélisation: automates finis (passenger and bag), réseau de Petri (with its properties), chaîne de Markov, file d'attente M/M/c
+4. **Formalisation mathématique:** probability distributions with justification (table from baseline.yaml), the carousel formula, the M/M/c / Erlang C formulas, and why the carousel needs simulation
+5. **Implémentation:** SimPy architecture, trace and replay, comparison of simulation tools (SimPy vs Arena vs AnyLogic), random numbers (PRNG + tests, inverse transform sampling)
+6. **Vérification et validation:** unit tests, FSM conformity, Erlang C, Markov, Little's law, face validity
+7. **Expérimentation et analyse:** scenarios, replications, CRN, confidence intervals, sensitivity, screenshots of the animation, main findings (including the passport paradox)
+8. **Conclusion:** recommendations, limitations, future work
+
+UI labels in the viz and dashboard can be switched with `lang: fr|en` in the config. Default: fr.
+
+## 11. Implementation phases (one Claude Code session each)
+
+**Phase 0: Setup**
+pyproject.toml, package layout, README.md, .gitignore, pytest config, `baggage` CLI entry point (Typer or argparse).
+*Done when:* `pip install -e .` works and `baggage --help` and `pytest` run.
+
+**Phase 1: Config and distributions**
+Pydantic models for §4.4, YAML loading, scenario files that override baseline (deep merge), distribution string parser with RNG streams.
+*Done when:* tests cover parsing, truncation and merging, and an invalid config gives a clear error.
+
+**Phase 2: Core SimPy model**
+Ramp, carts, belt loading, carousel (analytic), passport, passengers. Record the trace.
+*Done when:* `baggage run` writes a trace and a KPI JSON, and the conservation, ordering, capacity and reproducibility tests pass.
+
+**Phase 3: KPIs and experiments**
+`kpis.py`, `experiment.py` (replications, CRN, CIs, paired comparison, sensitivity), `baggage compare`, matplotlib figures saved to `report/figures/`.
+*Done when:* `baggage compare` over all scenarios prints a results table with CIs and saves the figures.
+
+**Phase 4: Validation**
+`theory.py` (Erlang C), the M/M/c sub-model experiment, the Little's law checks.
+*Done when:* a validation figure and table are produced and simulated values are within the CI of the theory.
+
+**Phase 4b: Formal models and RNG tests**
+`formal/fsm.py`, `formal/petri.py`, `formal/markov.py`, `formal/diagrams.py`, `rngtests.py`, CLI commands `baggage formal` and `baggage rngtest`.
+*Done when:* all baseline traces pass FSM conformity; the small Petri net's reachability graph is drawn and its boundedness and liveness are reported; the Markov π matches the closed form; the PRNG table shows PCG64 passing and RANDU failing; all diagrams are saved to `report/figures/`.
+
+**Phase 5: Visualization v1 (layout and motion)**
+Pygame app, layout, interpolation, drawing of all zones and entities, play/pause/speed/seek.
+*Done when:* the baseline trace replays smoothly at 60 FPS with correct carousel motion.
+
+**Phase 6: Visualization v2 (polish)**
+Styling from §6.2, wait-time color gradient, HUD with mini-charts, click-to-highlight, heatmap, flight highlight, screenshots.
+*Done when:* it looks presentation-ready. Ask Claude Code to take screenshots and critique them itself, and to iterate at least twice.
+
+**Phase 7: Split-screen and video export**
+`--compare` mode, headless MP4 export with title and end cards.
+*Done when:* `outputs/demo_compare.mp4` shows baseline vs s1 side by side.
+
+**Phase 8: Dashboard**
+All pages from §9.
+*Done when:* every page runs on the baseline and the scenarios without errors.
+
+**Phase 9: Report and final package**
+Fill `report_outline.md` with real results, figures and screenshots, and add the Mermaid flowcharts. Add a "How to reproduce everything" section to the README (single command: `make all` or `baggage all`).
+*Done when:* a fresh clone runs end to end and regenerates all figures and the video.
+
+## 12. Rules for Claude Code
+
+- Keep the engine free of any pygame/streamlit imports. Visualization reads traces only.
+- Use simulation time in seconds internally, and display minutes.
+- Use no global RNG. Pass `np.random.Generator` streams explicitly.
+- Every new parameter goes into the config schema and baseline.yaml with a comment.
+- Write or extend tests in the same phase as the feature.
+- After each phase, update the README's "Status" section and list how to run what was added.
+- Prefer clarity over cleverness: this code will be read by a professor.

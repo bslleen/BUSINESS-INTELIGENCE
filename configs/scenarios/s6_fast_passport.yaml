@@ -1,0 +1,5 @@
+extends: ../baseline.yaml
+name: s6_fast_passport
+description: "Passport booths 4 -> 8. Question: faster passport -> does carousel wait rise?"
+passport:
+  booths: 8

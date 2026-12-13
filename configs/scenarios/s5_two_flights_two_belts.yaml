@@ -1,0 +1,23 @@
+extends: ../baseline.yaml
+name: s5_two_flights_two_belts
+description: "Same as s4, but the 2nd flight uses carousel 2. Question: value of carousel allocation"
+flights:
+  - id: AH1001
+    aircraft: A320
+    on_blocks_min: 0
+    n_pax: 160
+    carousel: 1
+  - id: AH2002
+    aircraft: B738
+    on_blocks_min: 10
+    n_pax: 180
+    carousel: 2
+carousels:
+  - id: 1
+    length_m: 70
+    speed_mps: 0.45
+    capacity_bags: 120
+  - id: 2
+    length_m: 70          # identical belt, so only the allocation changes
+    speed_mps: 0.45
+    capacity_bags: 120

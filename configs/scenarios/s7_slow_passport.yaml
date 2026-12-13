@@ -1,0 +1,5 @@
+extends: ../baseline.yaml
+name: s7_slow_passport
+description: "Passport booths 4 -> 2. Question: slower passport"
+passport:
+  booths: 2

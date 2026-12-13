@@ -1,0 +1,5 @@
+extends: ../baseline.yaml
+name: s3_priority_first
+description: "Priority bags unloaded first. Question: effect on priority vs other passengers?"
+ramp:
+  priority_first: true

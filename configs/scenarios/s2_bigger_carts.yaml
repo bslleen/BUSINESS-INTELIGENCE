@@ -1,0 +1,6 @@
+extends: ../baseline.yaml
+name: s2_bigger_carts
+description: "Cart capacity 40 -> 60 and carts 3 -> 4. Question: is transport the bottleneck?"
+carts:
+  count: 4
+  capacity: 60

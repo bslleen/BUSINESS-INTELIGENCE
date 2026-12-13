@@ -1,0 +1,67 @@
+# Baseline scenario (s0): one narrow-body arrival on one carousel.
+#
+# Times are in SECONDS unless the key says otherwise (_min, _m, _mps).
+# Distribution syntax: const(x) | unif(a,b) | exp(mean) | tri(min,mode,max) | norm(mean,sd)
+#   optional truncation: norm(300, 90, min=60)
+#
+# Each value is marked with its source:
+#   [ASSUMPTION] chosen by us, plausible but not measured
+#   [TYPICAL]    order of magnitude commonly quoted for narrow-body ground handling
+# These comments feed the "data" section of the report.
+
+name: baseline
+description: Reference case - one A320 (160 pax) on carousel 1
+seed: 1                 # base seed; replication r uses seed + r (common random numbers)
+lang: fr                # UI language for viz and dashboard: fr | en
+
+sim:
+  horizon_min: 180      # safety stop; a run normally ends when the last passenger exits
+  time_unit: seconds    # internal unit (display is in minutes)
+
+flights:
+  - id: AH1001
+    aircraft: A320
+    on_blocks_min: 0    # on-blocks at the start of the simulation
+    n_pax: 160          # [TYPICAL] A320 ~ 180 seats, ~ 89 % load factor
+    carousel: 1
+
+passengers:
+  bags_per_pax: {0: 0.25, 1: 0.55, 2: 0.20}   # [ASSUMPTION] mean 0.95 checked bags / pax
+  priority_share: 0.10                        # [ASSUMPTION] share of business / elite passengers
+  deplane_rate_per_min: 18                    # [TYPICAL] one front door, ~ 15-20 pax/min
+  walk_to_passport: "norm(300, 90, min=60)"   # [ASSUMPTION] remote stand / long pier; at least 60 s
+  walk_to_carousel: "tri(60, 90, 150)"        # [ASSUMPTION] passport hall -> baggage hall
+  grab_probability: 0.85                      # [ASSUMPTION] chance of grabbing own bag when it passes
+  position_on_belt: uniform                   # uniform | near_entrance
+
+passport:
+  booths: 4                                   # [ASSUMPTION] open booths for this arrival
+  service: "exp(75)"                          # [ASSUMPTION] mean 75 s; exponential => M/M/c model
+
+ramp:
+  door_open_delay: "tri(120, 180, 300)"       # [TYPICAL] hold door opened 2-5 min after on-blocks
+  agents: 3                                   # [TYPICAL] narrow-body bulk-hold team
+  unload_per_bag: "tri(5, 8, 14)"             # [ASSUMPTION] seconds per bag per agent
+  priority_first: false                       # true = priority bags unloaded first
+
+carts:
+  count: 3                                    # [ASSUMPTION] tractor + cart sets on the stand
+  capacity: 40                                # [TYPICAL] bags per cart (2 trailers)
+  travel_to_hall: "tri(180, 240, 360)"        # [ASSUMPTION] apron -> baggage hall
+  return_trip: "tri(150, 200, 300)"           # [ASSUMPTION] empty return, a bit faster
+  dispatch_rule: full_or_hold_empty           # full_or_hold_empty | timer
+  dispatch_after_s: null                      # only used with dispatch_rule: timer
+
+belt_loading:
+  loaders: 2                                  # [ASSUMPTION] staff putting bags on the belt
+  load_per_bag: "tri(3, 4, 6)"                # [ASSUMPTION] seconds per bag per loader
+
+carousels:
+  - id: 1
+    length_m: 70                              # [TYPICAL] narrow-body reclaim belt
+    speed_mps: 0.45                           # [TYPICAL] 0.4-0.5 m/s -> one lap ~ 2.6 min
+    capacity_bags: 120                        # [ASSUMPTION] bags that fit on the belt at once
+
+targets:                                      # REFERENCE targets for comparison, NOT official standards
+  first_bag_min: 15                           # [TYPICAL] first bag within ~ 15 min of on-blocks
+  last_bag_min: 30                            # [TYPICAL] last bag within ~ 25-30 min (narrow-body)

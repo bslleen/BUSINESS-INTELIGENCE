@@ -1,0 +1,5 @@
+extends: ../baseline.yaml
+name: s1_more_agents
+description: "Ramp agents 3 -> 5. Question: does adding staff help?"
+ramp:
+  agents: 5
