@@ -431,6 +431,13 @@ Top-down, left to right, following the flow:
 - Frame pacing uses `Clock.tick_busy_loop(60)`; `tick()` overshoots on macOS (54 FPS measured).
 - Headless modes: `--screenshot T …` and `--benchmark N` (SDL dummy driver).
 
+### 6.3c Implementation notes (Phase 6)
+
+- Mini-charts are exact counts from the trace on a 10 s grid (`Scene.series`), with a fixed y scale per chart (maximum over the run). The window is T+0 to T+30 min until 30 minutes have passed, then slides.
+- Heatmap (H): Gaussian kernel per waiting passenger on a 6 px grid (σ = 3.5 cells), one hue (orange) whose opacity grows with density, saturating at about 5 people close together. Drawn under the belt and the passengers.
+- Click tooltip: the passenger's full timeline from the trace (deplaning, queue, booth, belt, each bag on/off the belt with missed passes, exit). Future events are greyed out. The box is placed where it covers no belt, with a leader line to the passenger.
+- Keys 1–4 dim the other flights to 22 % of their colour; the same key again clears it.
+
 ### 6.4 HUD
 
 - Sim clock `T+00:12:34` and real clock (e.g. 02:12) based on on-blocks time
@@ -487,6 +494,7 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 | s6 | passport booths 6 → 8 | Faster passport: does carousel wait rise? |
 | s7 | passport booths 6 → 2 | Slower passport |
 | s8 | passport 6 booths × exp(45) → 4 booths × exp(75) (the pre-rebalance baseline) | What happens when passport is the bottleneck? |
+| s9 | belt loaders 2 → 3 (policy, added after Phase 5) | Is putting bags on the belt a bottleneck? |
 
 *Baseline rebalanced after Phase 2:* with 4 booths and exp(75) service, passport control needed about 50 min of work for 160 passengers and dominated every wait. The baseline now uses 6 booths and exp(45). The old values are kept as s8.
 

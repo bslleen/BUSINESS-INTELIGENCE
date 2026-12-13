@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pygame
 import pygame.gfxdraw as gfx
+from scipy.ndimage import gaussian_filter
 
 from .interpolate import Frame, Scene
 from .labels import labels
@@ -21,7 +23,7 @@ MUTED = (120, 136, 160)
 ROAD = (36, 46, 68)
 ROAD_LINE = (70, 84, 110)
 BELT = (58, 70, 94)
-BELT_DASH = (92, 108, 138)
+BELT_DASH = (110, 126, 156)
 FLIGHT = [(51, 140, 237), (231, 102, 36), (0, 168, 136), (226, 77, 139)]
 GOLD = (250, 204, 21)
 PAX_WALK = (203, 213, 225)
@@ -31,6 +33,11 @@ RED = (239, 68, 68)
 GREEN = (34, 197, 94)
 AIRCRAFT = (51, 65, 92)
 AIRCRAFT_EDGE = (120, 136, 160)
+
+
+HEAT = (244, 114, 48)          # one hue, intensity = density (sequential)
+SELECT = (255, 255, 255)
+DIM = 0.22                     # share of colour kept by entities of other flights when one is highlighted
 
 
 def hexblend(a, b, u):
@@ -99,6 +106,9 @@ def aa_polygon(surf, pts, color):
 class Renderer:
     def __init__(self, scene: Scene, size=(1600, 900)):
         self.scene = scene
+        self.flight_hl: int | None = None
+        self.selected: int | None = None
+        self.heatmap = False
         self.L = labels(scene.lang)
         self.fonts = Fonts()
         self.size = size
@@ -187,6 +197,12 @@ class Renderer:
 
     # ------------------------------------------------------------------ dynamic
 
+    def _c(self, col, flight: int):
+        """Colour of an entity, dimmed when another flight is highlighted."""
+        if self.flight_hl is None or flight == self.flight_hl:
+            return col
+        return hexblend(PANEL, col, DIM)
+
     def _aircraft(self, surf, fi, fr: Frame):
         fl = self.scene.flights[fi]
         st = self.scene.layout.stand[fl["id"]]
@@ -208,9 +224,11 @@ class Renderer:
         tail = [(cx - 6 * s, cy + 100 * s), (cx - 44 * s, cy + 124 * s), (cx - 44 * s, cy + 132 * s),
                 (cx + 44 * s, cy + 132 * s), (cx + 44 * s, cy + 124 * s), (cx + 6 * s, cy + 100 * s)]
         for poly in (wings, tail, fus):
-            aa_polygon(surf, poly, AIRCRAFT)
-            pygame.draw.aalines(surf, AIRCRAFT_EDGE, True, poly)
-        aa_circle(surf, cx, cy - 118 * s, 3, FLIGHT[fi % 4])                      # nose light = flight colour
+            aa_polygon(surf, poly, self._c(AIRCRAFT, fi))
+            pygame.draw.aalines(surf, self._c(AIRCRAFT_EDGE, fi), True, poly)
+        aa_circle(surf, cx, cy - 118 * s, 4, self._c(FLIGHT[fi % 4], fi))                   # nose light = flight colour
+        pygame.draw.aalines(surf, self._c(FLIGHT[fi % 4], fi), False,
+                            [(cx - 20 * s, cy - 60 * s), (cx - 20 * s, cy + 60 * s)])      # livery stripe
         # passenger door (front left) and hold door (aft right)
         px, py = st["pax_door"]
         pygame.draw.rect(surf, PAX_WALK, pygame.Rect(px - 3, py - 6, 4, 12), border_radius=1)
@@ -235,10 +253,10 @@ class Renderer:
                 pygame.draw.line(surf, BELT_DASH, (x - 5 * ca, y - 5 * sa), (x + 5 * ca, y + 5 * sa), 1)
 
     def _cart(self, surf, c):
-        col = FLIGHT[c.flight % 4]
+        col = self._c(FLIGHT[c.flight % 4], c.flight)
         trailer = rotated_rect(c.x - 16 * math.cos(c.angle), c.y - 16 * math.sin(c.angle), 40, 22, c.angle)
         tractor = rotated_rect(c.x + 10 * math.cos(c.angle), c.y + 10 * math.sin(c.angle), 13, 15, c.angle)
-        aa_polygon(surf, trailer, (48, 62, 90))
+        aa_polygon(surf, trailer, self._c((48, 62, 90), c.flight))
         pygame.draw.aalines(surf, col, True, trailer)
         aa_polygon(surf, tractor, col)
         if c.load:
@@ -249,10 +267,11 @@ class Renderer:
         col = FLIGHT[b.flight % 4]
         if b.alpha < 1:
             col = hexblend(PANEL, col, b.alpha)
+        col = self._c(col, b.flight)
         pts = rotated_rect(b.x, b.y, 8, 6, b.angle)
         aa_polygon(surf, pts, col)
         if b.priority:
-            pygame.draw.aalines(surf, GOLD, True, pts)
+            pygame.draw.aalines(surf, self._c(GOLD, b.flight), True, rotated_rect(b.x, b.y, 10, 8, b.angle))
 
     def _pax(self, surf, p):
         if p.kind == "walk":
@@ -263,10 +282,106 @@ class Renderer:
             col = hexblend(AMBER, RED, p.wait_s / 1200.0)
         else:
             col = hexblend(PANEL, GREEN, p.alpha)
-        aa_circle(surf, p.x, p.y, 4, col)
+        aa_circle(surf, p.x, p.y, 4, self._c(col, p.flight))
+
+    def _heatmap(self, surf, fr: Frame):
+        """Crowd density around the belts: Gaussian kernel per waiting passenger on a coarse
+        grid, one hue whose opacity grows with density (sequential encoding)."""
+        hall = self.scene.layout.zones["hall"]
+        cell = 6
+        gw, gh = int(hall.w // cell), int(hall.h // cell)
+        grid = np.zeros((gw, gh), dtype=np.float32)
+        pts = [(p.x, p.y) for p in fr.pax if p.kind == "wait"
+               and (self.flight_hl is None or p.flight == self.flight_hl)]
+        if not pts:
+            return
+        xy = np.array(pts)
+        gx = np.clip(((xy[:, 0] - hall.x) // cell).astype(int), 0, gw - 1)
+        gy = np.clip(((xy[:, 1] - hall.y) // cell).astype(int), 0, gh - 1)
+        np.add.at(grid, (gx, gy), 1.0)
+        sigma = 3.5
+        dens = gaussian_filter(grid, sigma) * (2 * np.pi * sigma ** 2)   # 1 isolated person -> peak 1
+        alpha = np.clip(dens / 5.0, 0, 1) ** 0.8 * 170                  # 5 people close together -> full
+        rgb = np.zeros((gw, gh, 3), dtype=np.uint8)
+        rgb[...] = HEAT
+        small = pygame.surfarray.make_surface(rgb).convert_alpha()
+        pygame.surfarray.pixels_alpha(small)[:] = alpha.astype(np.uint8)
+        big = pygame.transform.smoothscale(small, (gw * cell, gh * cell))
+        surf.blit(big, (hall.x, hall.y))
+
+    def _selection(self, surf, fr: Frame):
+        i = self.selected
+        me = next((p for p in fr.pax if p.index == i), None)
+        mine = [b for b in fr.bags if b.owner == i]
+        for b in mine:
+            if me is not None:
+                pygame.draw.aaline(surf, SELECT, (me.x, me.y), (b.x, b.y))
+            pygame.draw.rect(surf, SELECT, pygame.Rect(b.x - 7, b.y - 7, 14, 14), 1, border_radius=3)
+        if me is not None:
+            gfx.aacircle(surf, int(me.x), int(me.y), 9, SELECT)
+            gfx.aacircle(surf, int(me.x), int(me.y), 10, SELECT)
+        self._tooltip(surf, fr, me)
+
+    def _tooltip_place(self, me, w, h):
+        """First candidate position that stays on the map and covers no belt (nor its ring)."""
+        lay = self.scene.layout
+        avoid = [pygame.Rect(st.cx - st.r - 26, st.cy - st.straight / 2 - st.r - 26,
+                             2 * st.r + 52, st.straight + 2 * st.r + 52) for st in lay.stadium.values()]
+        hall, pp = lay.zones["hall"], lay.zones["passport"]
+        cands = []
+        if me is not None:
+            cy = me.y - h / 2
+            cands += [(me.x + 18, cy), (me.x - 18 - w, cy)]
+        cands += [(hall.right - w - 12, hall.y + 34), (hall.x + 12, hall.y + 34),
+                  (hall.right - w - 12, hall.bottom - h - 12), (pp.x + 12, pp.y + 34)]
+        for x, y in cands:
+            y = min(max(y, 24), 884 - h)
+            r = pygame.Rect(x, y, w, h)
+            if r.left >= 16 and r.right <= 1296 and not any(r.colliderect(a) for a in avoid):
+                return x, y
+        return cands[-1]
+
+    def _tooltip(self, surf, fr: Frame, me):
+        sc, i, f = self.scene, self.selected, self.fonts
+        from .hud import fmt_clock
+
+        head = f"{sc.p_ids[i]} · {sc.flights[sc.p_flight[i]]['id']}"
+        info = [self.L["bags_n"].format(n=int(sc.p_nbags[i])) if sc.p_nbags[i] else self.L["no_bags"]]
+        if any(p["id"] == sc.p_ids[i] and p["priority"] for p in sc.trace.meta["passengers"]):
+            info.append(self.L["priority_pax"])
+        rows = sc.timeline(i)
+        w, line, sub = 232, 16, 13
+        h = 52 + line * len(rows) + sub * sum(1 for r in rows if r[2])
+        x, y = self._tooltip_place(me, w, h)
+        if me is not None:                                   # leader line to the passenger
+            ex = x if x > me.x else x + w
+            pygame.draw.aaline(surf, (150, 164, 190), (me.x, me.y), (ex, min(max(me.y, y + 12), y + h - 12)))
+        box = pygame.Surface((w, h), pygame.SRCALPHA)
+        box.fill((10, 16, 30, 240))
+        surf.blit(box, (x, y))
+        pygame.draw.rect(surf, (90, 106, 136), pygame.Rect(x, y, w, h), 1, border_radius=6)
+        blit_text(surf, f, head, (x + 10, y + 7), 13, TEXT, bold=True)
+        blit_text(surf, f, " · ".join(info), (x + 10, y + 24), 11, TITLE)
+        yy = y + 44
+        for t, what, detail in rows:
+            done = t <= fr.t
+            col_t, col = (TITLE, TEXT) if done else (MUTED, MUTED)
+            blit_text(surf, f, fmt_clock(t)[2:], (x + 10, yy), 11, col_t)
+            if done:
+                aa_circle(surf, x + 74, yy + 7, 3, GREEN)
+            else:
+                gfx.aacircle(surf, int(x + 74), int(yy + 7), 3, MUTED)
+            blit_text(surf, f, what, (x + 84, yy), 11, col)
+            yy += line
+            if detail:
+                missed = "manqu" in detail or "missed" in detail
+                blit_text(surf, f, detail, (x + 84, yy - 3), 10, AMBER if missed else TITLE)
+                yy += sub
 
     def draw(self, surf, fr: Frame):
         surf.blit(self.background, (0, 0))
+        if self.heatmap:
+            self._heatmap(surf, fr)
         self._belt_motion(surf, fr.t)
         for fi in range(len(self.scene.flights)):
             self._aircraft(surf, fi, fr)
@@ -301,3 +416,5 @@ class Renderer:
             blit_text(surf, self.fonts, f"{n} / {cap}", (st.cx, st.cy + 14), 12, TEXT, anchor="center")
             if n >= cap:
                 blit_text(surf, self.fonts, self.L["belt_full"], (st.cx, st.cy + 30), 11, RED, anchor="center")
+        if self.selected is not None:
+            self._selection(surf, fr)

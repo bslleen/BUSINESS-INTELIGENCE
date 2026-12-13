@@ -1,9 +1,12 @@
 """Replay window: `baggage viz --trace outputs/baseline_seed1.parquet`.
 
-Controls (PLAN.md §6.5, Phase 5 subset):
+Controls (PLAN.md §6.5):
     Space  pause / play          ← / →  seek −/+ 30 s of simulated time
     ↑ / ↓  faster / slower       G      debug overlay (real FPS, grid)
     S      screenshot to outputs/ R      restart
+    1-4    highlight one flight (same key again: all flights)
+    H      crowd density heatmap around the belts
+    click  a passenger: highlight them and their bags, show their timeline
 
 Headless modes (no window, SDL dummy driver):
     --screenshot T [T ...]  render the given simulated times (s) to PNG and exit
@@ -55,16 +58,38 @@ class App:
         self.debug = False
         self.clock = self.pg.time.Clock()
         self.frame_ms = 0.0
+        self.flight_hl: int | None = None
+        self.selected: int | None = None
+        self.heatmap = False
+        self.last_frame = None
 
     def draw(self, dt: float | None):
         t0 = time.perf_counter()
         fr = self.scene.frame(self.t, dt)
-        self.renderer.draw(self.screen, fr)
-        self.hud.draw(self.screen, fr, self.speed, self.paused)
+        r = self.renderer
+        r.flight_hl, r.selected, r.heatmap = self.flight_hl, self.selected, self.heatmap
+        r.draw(self.screen, fr)
+        self.hud.draw(self.screen, fr, self.speed, self.paused, self.flight_hl, self.heatmap)
+        self.last_frame = fr
         if self.debug:
             self.hud.draw_debug(self.screen, fr, self.clock.get_fps(), self.frame_ms)
         self.frame_ms = (time.perf_counter() - t0) * 1000
         return fr
+
+    def click(self, pos) -> int | None:
+        """Select the passenger nearest to the click (within 10 px), or clear the selection."""
+        fr = self.last_frame
+        best, best_d = None, 10.0
+        for p in (fr.pax if fr else []):
+            d = ((p.x - pos[0]) ** 2 + (p.y - pos[1]) ** 2) ** 0.5
+            if d < best_d:
+                best, best_d = p.index, d
+        self.selected = best
+        return best
+
+    def toggle_flight(self, k: int):
+        if k < len(self.scene.flights):
+            self.flight_hl = None if self.flight_hl == k else k
 
     def seek(self, t: float):
         self.t = min(max(t, 0.0), self.scene.end_time + 60)
@@ -101,9 +126,15 @@ class App:
                         self.debug = not self.debug
                     elif e.key == pg.K_r:
                         self.seek(0.0)
+                    elif e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4):
+                        self.toggle_flight(e.key - pg.K_1)
+                    elif e.key == pg.K_h:
+                        self.heatmap = not self.heatmap
                     elif e.key == pg.K_s:
                         name = f"{self.trace_path.stem}_t{int(self.t):05d}.png"
                         print("screenshot:", self.screenshot(Path("outputs") / name))
+                elif e.type == pg.MOUSEBUTTONDOWN and e.button == 1:
+                    self.click(e.pos)
             if not self.paused:
                 self.t = min(self.t + dt_real * self.speed, self.scene.end_time + 60)
             self.draw(None if self.paused else dt_real * self.speed)
@@ -138,11 +169,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--debug", action="store_true", help="start with the debug overlay on")
     ap.add_argument("--start", type=float, default=0.0, help="start at this simulated time (s)")
     ap.add_argument("--run-frames", type=int, metavar="N", help=argparse.SUPPRESS)  # headless loop test
+    ap.add_argument("--select", metavar="PAX_ID", help="start with this passenger selected (e.g. P0042)")
+    ap.add_argument("--flight", type=int, metavar="N", help="start with flight N (1-4) highlighted")
+    ap.add_argument("--heatmap", action="store_true", help="start with the crowd heatmap on")
     args = ap.parse_args(argv)
 
     headless = bool(args.screenshot or args.benchmark or args.run_frames)
     app = App(Path(args.trace), headless=headless, speed=args.speed)
     app.debug = args.debug
+    app.heatmap = args.heatmap
+    if args.flight:
+        app.toggle_flight(args.flight - 1)
+    if args.select:
+        if args.select not in app.scene.p_idx:
+            ap.error(f"unknown passenger {args.select}")
+        app.selected = app.scene.p_idx[args.select]
     app.seek(args.start)
     if args.run_frames:
         app.run(max_frames=args.run_frames)

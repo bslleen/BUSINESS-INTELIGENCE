@@ -1,0 +1,6 @@
+extends: ../baseline.yaml
+name: s9_three_loaders
+kind: policy          # an operational lever: compared with the baseline, with a verdict
+description: "Belt loaders 2 -> 3. Question: is putting bags on the belt a bottleneck?"
+belt_loading:
+  loaders: 3

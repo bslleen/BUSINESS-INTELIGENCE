@@ -66,7 +66,7 @@ def test_overrides_argument():
 # --------------------------------------------------------------- scenarios --
 
 def test_all_scenarios_load():
-    assert len(SCENARIOS) == 8
+    assert len(SCENARIOS) == 9
     for path in SCENARIOS:
         cfg = load_config(path)
         assert cfg.name == path.stem
@@ -83,6 +83,7 @@ def test_all_scenarios_load():
         ("s6_fast_passport", lambda c: c.passport.booths == 8),
         ("s7_slow_passport", lambda c: c.passport.booths == 2),
         ("s8_congested_passport", lambda c: (c.passport.booths, c.passport.service.spec) == (4, "exp(75)")),
+        ("s9_three_loaders", lambda c: c.belt_loading.loaders == 3),
     ],
 )
 def test_scenario_changes(file, check):

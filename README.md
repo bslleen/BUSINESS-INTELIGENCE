@@ -37,6 +37,7 @@ baggage sweep --preset flight_gap                # just one preset
 baggage sweep --param ramp.agents --values 2 4 8 # a custom sweep
 baggage viz --trace outputs/baseline_seed1.parquet   # animated replay (needs the viz extra)
 baggage viz --trace outputs/baseline_seed1.parquet --screenshot 630 850 --out outputs/viz
+baggage viz --trace outputs/baseline_seed1.parquet --screenshot 1100 --select P0024 --heatmap --flight 1
 baggage --help                                   # list all commands
 baggage config configs/baseline.yaml             # validate + print a config
 baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # scenario merged onto baseline
@@ -75,7 +76,8 @@ pytest                                           # run the tests
 | 4 | Validation (Erlang C, Little's law) | ✅ done |
 | 4b | Formal models (FSM, Petri, Markov) and RNG tests | ✅ done |
 | 5 | Pygame visualization v1 (layout, motion, controls) | ✅ done |
-| 6–7 | Visualization polish, split-screen, video | ⏳ next |
+| 6 | Visualization polish (charts, click, heatmap, flight highlight) | ✅ done |
+| 7 | Split-screen and video export | ⏳ next |
 | 8 | Streamlit dashboard | — |
 | 9 | Report and final package | — |
 
@@ -255,3 +257,26 @@ phase adds them.
   bag drawn at its owner's belt position at pick time, counts match the
   trace, queue order, frames depend only on t, labels, headless screenshot
   and benchmark > 60 FPS).
+
+**Scenario s9** (`s9_three_loaders.yaml`, policy): belt loaders 2 → 3. Paired
+vs s0 (40 replications): first bag −0.001 min [−0.002, −0.000] and carousel
+wait −0.118 min [−0.141, −0.095]. Both are statistically significant but
+below the 15 s practical threshold. The last bag comes 0.33 min (20 s)
+earlier; loader utilization drops from 60 % to 41 %.
+
+**Phase 6 added** (PLAN.md §6.2–6.5, notes in §6.3c):
+
+- HUD rewritten: 3 mini-charts over 30 simulated minutes (passengers at the
+  belt, bags on the belt, passport queue), counters in two columns, the
+  0–20 min wait colour scale in the legend, controls in two columns.
+- Click a passenger: white ring, link lines to their bags, timeline tooltip
+  placed clear of the belts. Keys 1–4: highlight one flight. H: crowd
+  heatmap. Belt dashes scroll at the belt's real speed. Flight livery stripe
+  and nose light; gold outline on priority bags.
+- Headless options `--select P0024`, `--flight N`, `--heatmap`.
+- Performance on s4 with everything on: 2.5 ms per frame; the loop holds 60 FPS.
+- Screenshots: `report/figures/viz_polish_baseline_peak.png`,
+  `viz_polish_s4.png`, `viz_polish_clicked.png`.
+- Tests: chart series equal the frame counts, timeline of P0024, bag
+  owners, click selection, flight keys, tooltip never covers a belt,
+  every feature drawn together.

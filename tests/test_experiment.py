@@ -208,6 +208,7 @@ def test_scenarios_declare_their_kind():
         "s1_more_agents": "policy", "s2_bigger_carts": "policy", "s3_priority_first": "policy",
         "s6_fast_passport": "policy", "s4_two_flights_same_belt": "stress",
         "s5_two_flights_two_belts": "stress", "s7_slow_passport": "stress", "s8_congested_passport": "stress",
+        "s9_three_loaders": "policy",
     }
     assert load_config(BASELINE).kind is None
 

@@ -46,6 +46,8 @@ class BagDraw:
     priority: bool
     on_belt: bool
     alpha: float = 1.0
+    index: int = -1          # bag index in Scene.b_ids
+    owner: int = -1          # passenger index of its owner
 
 
 @dataclass
@@ -101,6 +103,7 @@ class Scene:
         self._build_carts(ev)
         self._build_loaders(ev)
         self._smooth: dict[int, tuple[float, float]] = {}
+        self._build_series(ev)
 
     # ------------------------------------------------------------------ build
 
@@ -299,6 +302,11 @@ class Scene:
         hall_rank: dict[str, int] = {}
         belt_load: dict[str, int] = {str(c["id"]): 0 for c in self.carousels}
         cart_pos = {c["id"]: self.cart_position(c, t) for c in self.carts}
+
+        def add(b: BagDraw) -> None:
+            b.index, b.owner = i, int(self.b_owner[i])
+            fr.bags.append(b)
+
         for i in range(len(self.b_ids)):
             f = int(self.b_flight[i])
             if t < self.b_unl[i]:
@@ -312,7 +320,7 @@ class Scene:
                 bag_counts["on_carts"] += 1
                 if k < 24:                                          # 4 x 6 grid; the label gives the total
                     px, py = st["pile"]
-                    fr.bags.append(BagDraw(px + (k % 4) * 11, py + (k // 4) * 9, 0.0, f, bool(self.b_prio[i]),
+                    add(BagDraw(px + (k % 4) * 11, py + (k // 4) * 9, 0.0, f, bool(self.b_prio[i]),
                                            False))
             elif t < self.b_hall[i]:                                   # on a cart
                 cid = self.b_cart[i]
@@ -325,7 +333,7 @@ class Scene:
                 col, row = s % 6, s // 6
                 ox, oy = -31 + col * 6, -4 + row * 8                  # 2 rows of 6 on the trailer
                 ca, sa = math.cos(ang), math.sin(ang)
-                fr.bags.append(BagDraw(cx + ox * ca - oy * sa, cy + ox * sa + oy * ca, ang, f, bool(self.b_prio[i]),
+                add(BagDraw(cx + ox * ca - oy * sa, cy + ox * sa + oy * ca, ang, f, bool(self.b_prio[i]),
                                        False))
             elif t < self.b_belt[i]:                                   # waiting in the hall
                 c = self.b_carousel[i]
@@ -334,12 +342,12 @@ class Scene:
                 bag_counts["on_carts"] += 1
                 if k < L.HALL_PILE_MAX:
                     x, y = L.hall_pile(c, k)
-                    fr.bags.append(BagDraw(x, y, 0.0, f, bool(self.b_prio[i]), False))
+                    add(BagDraw(x, y, 0.0, f, bool(self.b_prio[i]), False))
             elif t < self.b_pick[i]:                                   # on the belt: exact analytic position
                 c = self.b_carousel[i]
                 x_m = ((t - self.b_belt[i]) * self.b_speed[i]) % self.b_length[i]
                 x, y, ang, _ = L.stadium[c].at_belt_position(x_m)
-                fr.bags.append(BagDraw(x, y, ang, f, bool(self.b_prio[i]), True))
+                add(BagDraw(x, y, ang, f, bool(self.b_prio[i]), True))
                 belt_load[c] += 1
                 bag_counts["on_belt"] += 1
             else:                                                      # carried by its owner
@@ -348,7 +356,7 @@ class Scene:
                 if o in pax_pos:
                     ox, oy, a = pax_pos[o]
                     r = int(self.b_owner_rank[i])
-                    fr.bags.append(BagDraw(ox + 7 + 6 * r, oy + 3, 0.0, f, bool(self.b_prio[i]), False, a))
+                    add(BagDraw(ox + 7 + 6 * r, oy + 3, 0.0, f, bool(self.b_prio[i]), False, a))
         fr.counters["bags"] = bag_counts
         fr.hold_left = hold_left
         fr.belt_load = belt_load
@@ -375,6 +383,59 @@ class Scene:
                 blocked = any(s <= t < e for s, e in self.blocks.get(lid, []))
                 fr.loaders.append((lx - 16, ly - 14 + k * 14, blocked))
         return fr
+
+    # ------------------------------------------------------------------ series for the HUD charts
+
+    SERIES_STEP_S = 10.0
+
+    @staticmethod
+    def _active(starts: np.ndarray, ends: np.ndarray, grid: np.ndarray) -> np.ndarray:
+        """Number of entities with start <= t < end, at every t of the grid (exact)."""
+        ok = np.isfinite(starts)
+        s, e = np.sort(starts[ok]), np.sort(ends[ok])
+        return np.searchsorted(s, grid, side="right") - np.searchsorted(e, grid, side="right")
+
+    def _build_series(self, ev):
+        self.series_t = np.arange(0.0, self.end_time + 60 + self.SERIES_STEP_S, self.SERIES_STEP_S)
+        g = self.series_t
+        self.series = {
+            "waiting": self._active(self.p_car, self.p_exit, g),
+            "belt": self._active(self.b_belt, self.b_pick, g) if len(self.b_ids) else np.zeros_like(g),
+            "queue": self._active(self.p_q, self.p_start, g),
+        }
+        missed = ev[(ev["entity"] == "bag") & (ev["event"] == "missed")].groupby("id").size()
+        self.b_missed = np.array([int(missed.get(b, 0)) for b in self.b_ids], dtype=int)
+        self.p_bags: dict[int, list[int]] = {}
+        for i, o in enumerate(getattr(self, "b_owner", [])):
+            self.p_bags.setdefault(int(o), []).append(i)
+
+    def timeline(self, i: int) -> list[tuple[float, str, str]]:
+        """Life of passenger i as (time, what, detail), for the click tooltip."""
+        fr = self.lang == "fr"
+        rows = [(self.p_dep[i], "débarque" if fr else "deplanes", ""),
+                (self.p_q[i], "file du passeport" if fr else "passport queue", "")]
+        if np.isfinite(self.p_start[i]):
+            wait = self.p_start[i] - self.p_q[i]
+            rows.append((self.p_start[i], (f"guichet {self.p_booth[i] + 1}" if fr else f"booth {self.p_booth[i] + 1}"),
+                         (f"après {wait / 60:.1f} min de file" if fr else f"after {wait / 60:.1f} min in line")))
+            rows.append((self.p_end[i], "passeport terminé" if fr else "passport done", ""))
+        if self.p_nbags[i] > 0:
+            rows.append((self.p_car[i], "arrive au tapis" if fr else "reaches the belt", ""))
+            for b in self.p_bags.get(i, []):
+                m = int(self.b_missed[b])
+                miss = ""
+                if m:
+                    miss = (f", {m} passage{'s' if m > 1 else ''} manqué{'s' if m > 1 else ''}" if fr
+                            else f", {m} missed pass{'es' if m > 1 else ''}")
+                rows.append((self.b_belt[b], f"{self.b_ids[b]} " + ("sur le tapis" if fr else "on the belt"), ""))
+                rows.append((self.b_pick[b], f"{self.b_ids[b]} " + ("récupéré" if fr else "picked"), miss.lstrip(", ")))
+        if np.isfinite(self.p_exit[i]):
+            detail = ""
+            if self.p_nbags[i] > 0 and np.isfinite(self.p_car[i]):
+                w = self.p_exit[i] - self.p_car[i]
+                detail = (f"attente au tapis {w / 60:.1f} min" if fr else f"waited {w / 60:.1f} min at the belt")
+            rows.append((self.p_exit[i], "sortie" if fr else "exit", detail))
+        return sorted(((float(t), a, b) for t, a, b in rows if np.isfinite(t)), key=lambda r: r[0])
 
     def reset_smoothing(self):
         self._smooth.clear()

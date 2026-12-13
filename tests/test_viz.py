@@ -151,3 +151,87 @@ def test_headless_screenshot_and_benchmark(tmp_path):
     assert out.returncode == 0, out.stderr
     fps = float(out.stdout.split("(")[1].split(" FPS")[0])
     assert fps > 60, out.stdout
+
+
+# ------------------------------------------------------------------ Phase 6 --
+
+def test_chart_series_match_the_frames(scene):
+    """The HUD mini-charts use exact counts: at grid times they equal the frame counters."""
+    for t in (600.0, 850.0, 1200.0):
+        k = int(t // scene.SERIES_STEP_S)
+        assert scene.series_t[k] == t
+        fr = scene.frame(t)
+        assert scene.series["waiting"][k] == fr.counters["pax"]["waiting"]
+        assert scene.series["belt"][k] == fr.counters["bags"]["on_belt"]
+        assert scene.series["queue"][k] == sum(1 for p in fr.pax if p.kind == "queue")
+
+
+def test_timeline_of_a_passenger(scene):
+    i = scene.p_idx["P0024"]
+    rows = scene.timeline(i)
+    times = [t for t, _, _ in rows]
+    assert times == sorted(times)
+    assert rows[0][1] == "débarque" and rows[-1][1] == "sortie"
+    picked = [r for r in rows if "récupéré" in r[1]]
+    assert len(picked) == scene.p_nbags[i] == 2
+    assert any("manqué" in r[2] for r in picked)                    # P0024 misses one pass
+    assert rows[-1][0] == pytest.approx(max(t for t, w, _ in picked))   # leaves with the last bag
+
+
+def test_every_bag_knows_its_owner(scene):
+    fr = scene.frame(1100)
+    for b in fr.bags:
+        assert scene.b_owner[b.index] == b.owner
+
+
+def _app(trace_path):
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
+    from viz.app import App
+
+    return App(trace_path, headless=True)
+
+
+@pytest.fixture(scope="module")
+def s4_app(tmp_path_factory):
+    path = simulate(load_config(S4), seed=1).save(tmp_path_factory.mktemp("s4") / "s4.parquet")
+    return _app(path)
+
+
+def test_click_selects_the_nearest_passenger(s4_app):
+    app = s4_app
+    app.seek(1500)
+    fr = app.draw(None)
+    target = next(p for p in fr.pax if p.kind == "wait")
+    assert app.click((target.x + 3, target.y - 2)) == target.index
+    assert app.click((5, 5)) is None                                 # empty space clears the selection
+
+
+def test_flight_keys_toggle(s4_app):
+    app = s4_app
+    app.toggle_flight(1)
+    assert app.flight_hl == 1
+    app.toggle_flight(1)
+    assert app.flight_hl is None
+    app.toggle_flight(3)                                             # no 4th flight: ignored
+    assert app.flight_hl is None
+
+
+def test_tooltip_never_covers_a_belt(s4_app):
+    import pygame
+
+    r = s4_app.renderer
+    for st in r.scene.layout.stadium.values():
+        belt = pygame.Rect(st.cx - st.r, st.cy - st.straight / 2 - st.r, 2 * st.r, st.straight + 2 * st.r)
+        for me in [None] + [type("P", (), {"x": x, "y": y})() for x, y in ((870, 450), (1010, 700), (700, 800))]:
+            x, y = r._tooltip_place(me, 232, 220)
+            assert not pygame.Rect(x, y, 232, 220).colliderect(belt)
+
+
+def test_everything_on_draws(s4_app):
+    app = s4_app
+    app.heatmap, app.flight_hl, app.debug = True, 0, True
+    app.selected = app.scene.p_idx["P0024"]
+    for t in (0, 900, 1500, app.scene.end_time):
+        app.seek(t)
+        app.draw(None)
+    app.heatmap, app.flight_hl, app.debug, app.selected = False, None, False, None
