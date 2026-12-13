@@ -422,6 +422,15 @@ Top-down, left to right, following the flow:
 - Bags on the belt use the analytic formula from §4.3.
 - Passengers at the carousel stand on a ring just outside the belt at their p position, with small jitter so they don't overlap.
 
+### 6.3b Implementation notes (Phase 5)
+
+- `viz/` is a second package (declared in pyproject.toml). The engine never imports it; `baggage viz …` hands its arguments to `viz.app` and imports pygame only then (a test checks that running the engine leaves pygame unloaded).
+- Every position is a pure function of t computed from the trace (`viz/interpolate.py`), so seek and rewind are exact. Bags on the belt use x = ((t − t0)·v) mod L mapped linearly onto the drawn stadium. A test checks that at pick time each bag is drawn at its owner's belt position.
+- Visual-only choices, not model data: the walk from the belt to the exit after the last bag (45 s), and the routes passengers follow (around the belts, below the booth desks).
+- Crowded places show at most a fixed number of icons and a count: the hall pile (40, "en attente : N"), the ground pile by the aircraft (24) and each cart (12, plus the load number).
+- Frame pacing uses `Clock.tick_busy_loop(60)`; `tick()` overshoots on macOS (54 FPS measured).
+- Headless modes: `--screenshot T …` and `--benchmark N` (SDL dummy driver).
+
 ### 6.4 HUD
 
 - Sim clock `T+00:12:34` and real clock (e.g. 02:12) based on on-blocks time

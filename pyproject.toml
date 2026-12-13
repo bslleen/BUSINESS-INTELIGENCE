@@ -29,8 +29,11 @@ all = ["baggage-sim[viz,dashboard,formal,dev]"]
 [project.scripts]
 baggage = "baggage.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+# Two top-level packages: the engine (src/baggage) and the pygame replay (viz/).
+# The engine never imports viz or pygame; `baggage viz` imports viz lazily.
+[tool.setuptools]
+package-dir = {"" = "src", "viz" = "viz"}
+packages = ["baggage", "baggage.formal", "viz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

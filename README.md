@@ -17,6 +17,7 @@ cd baggage-sim
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"          # engine + tests
+pip install -e ".[viz]"          # pygame-ce, for `baggage viz`
 # later phases:  pip install -e ".[all]"   (pygame-ce, streamlit, graphviz, ...)
 ```
 
@@ -34,6 +35,8 @@ baggage formal                                   # state machines on every trace
 baggage rngtest                                  # PCG64 vs MINSTD vs RANDU, sampling checks (~3 s)
 baggage sweep --preset flight_gap                # just one preset
 baggage sweep --param ramp.agents --values 2 4 8 # a custom sweep
+baggage viz --trace outputs/baseline_seed1.parquet   # animated replay (needs the viz extra)
+baggage viz --trace outputs/baseline_seed1.parquet --screenshot 630 850 --out outputs/viz
 baggage --help                                   # list all commands
 baggage config configs/baseline.yaml             # validate + print a config
 baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # scenario merged onto baseline
@@ -71,7 +74,8 @@ pytest                                           # run the tests
 | 3 | KPIs and experiments | ✅ done |
 | 4 | Validation (Erlang C, Little's law) | ✅ done |
 | 4b | Formal models (FSM, Petri, Markov) and RNG tests | ✅ done |
-| 5–7 | Pygame visualization, split-screen, video | ⏳ next |
+| 5 | Pygame visualization v1 (layout, motion, controls) | ✅ done |
+| 6–7 | Visualization polish, split-screen, video | ⏳ next |
 | 8 | Streamlit dashboard | — |
 | 9 | Report and final package | — |
 
@@ -229,3 +233,25 @@ phase adds them.
 - Tests: `tests/test_formal.py`, `tests/test_rngtests.py` (including
   Park & Miller's published check value, a corrupted trace being rejected,
   hand-checked time-in-state and Petri firing).
+
+**Phase 5 added** (PLAN.md §6, notes in §6.3b):
+
+- `viz/` package: `layout.py` (zones, stands, snake queue, booths, carousels
+  as arc-length-exact stadiums, cart roads), `interpolate.py` (every
+  position as a function of t from the trace; bags on the belt at the exact
+  analytic position), `render.py` (dark theme, anti-aliased shapes, moving
+  belt texture, aircraft, carts with their load, passengers coloured by
+  state with the 0–20 min wait gradient), `hud.py` (clock, speed, counters,
+  first/last bag vs targets, legend, controls; debug overlay with the real
+  FPS on G), `labels.py` (French by default, English with `lang: en`),
+  `app.py` (loop and controls).
+- Controls: Space pause, Left/Right ±30 s, Up/Down speed (1–120×),
+  G debug overlay, S screenshot, R restart.
+- Performance on the s4 trace (two flights, 340 passengers): about 2 ms per
+  frame (~700 FPS possible headless); the real loop holds 60 FPS.
+- Screenshots: `report/figures/viz_bags_arriving.png` (T+10:30),
+  `viz_peak_crowd.png` (T+14:10, 36 passengers at the belt), `viz_end.png`.
+- Tests: `tests/test_viz.py` (engine never loads pygame, stadium geometry,
+  bag drawn at its owner's belt position at pick time, counts match the
+  trace, queue order, frames depend only on t, labels, headless screenshot
+  and benchmark > 60 FPS).

@@ -20,7 +20,6 @@ from .distributions import DistributionError, RandomStreams, parse_distribution
 
 # Commands not implemented yet -> (phase, one-line help)
 PLANNED = {
-    "viz": ("5", "animated replay of a trace (pygame)"),
     "video": ("7", "export an MP4 of a trace"),
 }
 
@@ -238,6 +237,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-figures", action="store_true")
     p.set_defaults(func=cmd_validate)
 
+    # `baggage viz ...` is handed to the viz package (pygame), imported only then:
+    # the engine itself never imports pygame.
+    sub.add_parser("viz", help="animated replay of a trace (pygame); see `baggage viz --help`", add_help=False)
+
     p = sub.add_parser("formal", help="state machines on every trace, Petri net, Markov chain, diagrams")
     p.add_argument("--reps", type=int, default=40, help="replications per scenario (default 40)")
     p.add_argument("--jobs", type=int, default=default_jobs())
@@ -275,6 +278,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["viz"]:
+        try:
+            from viz.app import main as viz_main
+        except ImportError as exc:
+            print(f"error: the replay needs pygame-ce: pip install -e \".[viz]\" ({exc})", file=sys.stderr)
+            return 1
+        return viz_main(argv[1:])
     parser = build_parser()
     # Planned commands accept any arguments for now (so the documented syntax
     # reaches the "not implemented yet" message); the others are strict.
