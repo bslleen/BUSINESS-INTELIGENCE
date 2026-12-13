@@ -22,8 +22,6 @@ from .distributions import DistributionError, RandomStreams, parse_distribution
 PLANNED = {
     "viz": ("5", "animated replay of a trace (pygame)"),
     "video": ("7", "export an MP4 of a trace"),
-    "formal": ("4b", "FSM, Petri net and Markov diagrams + checks"),
-    "rngtest": ("4b", "random number generator test report"),
 }
 
 
@@ -94,6 +92,27 @@ def cmd_findings(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_formal(args: argparse.Namespace) -> int:
+    """State machines on every trace, Petri net properties, Markov chain, diagrams."""
+    from .formal.report import run_formal
+
+    result = run_formal(args.reps, args.jobs, Path(args.out), None if args.no_figures else Path(args.figures))
+    print(result.files[0].read_text(encoding="utf-8"))
+    print("files:\n  " + "\n  ".join(str(f) for f in result.files))
+    return 0 if int(result.fsm["rejected"].sum()) == 0 else 4
+
+
+def cmd_rngtest(args: argparse.Namespace) -> int:
+    """PCG64 vs MINSTD vs RANDU test battery, and the sampling checks."""
+    from .rngtests import run_rngtest_report
+
+    lang = load_config(Path("configs/baseline.yaml")).lang if Path("configs/baseline.yaml").is_file() else "fr"
+    summary, files = run_rngtest_report(args.n, args.reps, args.out, None if args.no_figures else args.figures, lang)
+    print(files[0].read_text(encoding="utf-8"))
+    print("files:\n  " + "\n  ".join(str(f) for f in files))
+    return 0
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     """M/M/c sub-model vs Erlang C, Little's law on the model's traces, face validity."""
     from .validation import run_validation
@@ -103,7 +122,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
     print(result.files[0].read_text(encoding="utf-8"))
     print("files:\n  " + "\n  ".join(str(f) for f in result.files))
     misses = int((~result.mmc_table["theory_in_ci"]).sum())
-    print(f"\nErlang C inside the simulation's 95 % CI: {len(result.mmc_table) - misses}/{len(result.mmc_table)}; "
+    print(f"\nVérification all passed: {result.all_verification_passed}. "
+          f"Erlang C inside the simulation's 95 % CI: {len(result.mmc_table) - misses}/{len(result.mmc_table)}; "
           f"max Little's-law relative error: {result.little['rel_error'].max():.1e}")
     return 0
 
@@ -217,6 +237,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--figures", default="report/figures")
     p.add_argument("--no-figures", action="store_true")
     p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("formal", help="state machines on every trace, Petri net, Markov chain, diagrams")
+    p.add_argument("--reps", type=int, default=40, help="replications per scenario (default 40)")
+    p.add_argument("--jobs", type=int, default=default_jobs())
+    p.add_argument("--out", default="outputs/formal")
+    p.add_argument("--figures", default="report/figures")
+    p.add_argument("--no-figures", action="store_true")
+    p.set_defaults(func=cmd_formal)
+
+    p = sub.add_parser("rngtest", help="random number generator tests: PCG64 vs MINSTD vs RANDU, sampling checks")
+    p.add_argument("--n", type=int, default=100_000, help="numbers per sample (default 100000)")
+    p.add_argument("--reps", type=int, default=30, help="independent samples per test (default 30)")
+    p.add_argument("--out", default="outputs/rngtest")
+    p.add_argument("--figures", default="report/figures")
+    p.add_argument("--no-figures", action="store_true")
+    p.set_defaults(func=cmd_rngtest)
 
     p = sub.add_parser("findings", help="write the main conclusions (with CIs) from saved compare + sweep results")
     p.add_argument("--compare-dir", default="outputs/compare")

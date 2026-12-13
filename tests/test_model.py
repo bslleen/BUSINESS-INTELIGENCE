@@ -46,24 +46,7 @@ SCENARIOS = [BASELINE, *sorted((ROOT / "configs" / "scenarios").glob("*.yaml"))]
 #   B00002 passes 30 m at 190 + 30 = 220 -> picked 220.
 #   Carousel waits: 215 - 161 = 54 s and 220 - 171 = 49 s.
 
-DETERMINISTIC = {
-    "flights": [{"id": "F1", "aircraft": "A320", "on_blocks_min": 0, "n_pax": 2, "carousel": 1}],
-    "passengers": {
-        "bags_per_pax": {1: 1.0},
-        "priority_share": 0.0,
-        "deplane_rate_per_min": 60,
-        "walk_to_passport": "const(100)",
-        "walk_to_carousel": "const(50)",
-        "grab_probability": 1.0,
-        "position_on_belt": "const(30)",
-    },
-    "passport": {"booths": 1, "service": "const(10)"},
-    "ramp": {"door_open_delay": "const(60)", "agents": 1, "unload_per_bag": "const(10)",
-             "hold_order": "passenger"},
-    "carts": {"count": 1, "capacity": 10, "travel_to_hall": "const(100)", "return_trip": "const(80)"},
-    "belt_loading": {"loaders": 1, "load_per_bag": "const(5)"},
-    "carousels": [{"id": 1, "length_m": 100, "speed_mps": 1.0, "capacity_bags": 120}],
-}
+from baggage.verification import DETERMINISTIC  # noqa: E402  (shared with `baggage validate`)
 
 
 def det_config(**changes):

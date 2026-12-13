@@ -29,7 +29,9 @@ baggage run --format json                        # JSON trace instead of Parquet
 baggage compare                                  # baseline + all scenarios, 40 replications each (~15 s)
 baggage sweep                                    # every sensitivity sweep, 40 replications (~1 min)
 baggage findings                                 # outputs/compare/findings.md: the 5 main conclusions
-baggage validate                                 # M/M/c vs Erlang C, Little's law, face validity (~7 s)
+baggage validate                                 # vérification + validation report (~8 s)
+baggage formal                                   # state machines on every trace, Petri net, Markov chain, diagrams (~6 s)
+baggage rngtest                                  # PCG64 vs MINSTD vs RANDU, sampling checks (~3 s)
 baggage sweep --preset flight_gap                # just one preset
 baggage sweep --param ramp.agents --values 2 4 8 # a custom sweep
 baggage --help                                   # list all commands
@@ -68,8 +70,8 @@ pytest                                           # run the tests
 | 2 | Core SimPy model + trace | ✅ done |
 | 3 | KPIs and experiments | ✅ done |
 | 4 | Validation (Erlang C, Little's law) | ✅ done |
-| 4b | Formal models (FSM, Petri, Markov) and RNG tests | ⏳ next |
-| 5–7 | Pygame visualization, split-screen, video | — |
+| 4b | Formal models (FSM, Petri, Markov) and RNG tests | ✅ done |
+| 5–7 | Pygame visualization, split-screen, video | ⏳ next |
 | 8 | Streamlit dashboard | — |
 | 9 | Report and final package | — |
 
@@ -185,3 +187,45 @@ phase adds them.
 - Tests: `tests/test_validation.py` (Erlang B/C by hand, a textbook M/M/3
   example, M/M/1 closed forms, π_k consistency, unstable queues, sub-model
   vs theory, exact Little's law on traces, CLI).
+
+**After Phase 4** (method and report changes):
+
+- The 15 s threshold is now a stated part of the method: a finding must be
+  statistically significant (CI on one side of 0) **and** practically
+  significant (≥ 15 s for a waiting time, the smallest change a passenger
+  would notice). PLAN.md §7 and `findings.md` say so.
+- Flight-gap sweep: gaps 0, 3, 5, 6, 7, 8, 9, 10, 15 min. Conclusion #5 is
+  CI-aware: clearly worth a second carousel up to 6 min, borderline at 7 min,
+  not noticeable from 8 min.
+- `validation.md` has two parts: **Vérification** (deterministic case by hand,
+  conservation / ordering / capacity / state machines on 9 scenarios × 40
+  runs, Little's law explained as a consistency check) and **Validation**
+  (Erlang C, face validity). The deterministic case lives in
+  `src/baggage/verification.py` and is shared with the tests.
+
+**Phase 4b added** (PLAN.md §4.7–4.9, §8):
+
+- `formal/fsm.py`: passenger, bag, cart, flight and loader state machines
+  with guards; every row of every trace is replayed (928 554 events of 360
+  runs: 0 rejected). Machines adjusted so one trace event = one transition
+  (`ALL_BAGS`, `ON_GROUND`; recorded in PLAN.md §4.7).
+- `formal/petri.py`: Petri net engine (firing rule, reachability graph,
+  bounds, dead markings, quasi-liveness / liveness, reversibility,
+  P-invariants) and the baggage-claim net (1 passenger, 2 bags, belt
+  capacity 1): 46 markings; bounded, belt within capacity, only the final
+  marking is dead, quasi-live but not live and not reversible (terminating
+  process), 4 invariants hold.
+- `formal/markov.py`: M/M/c birth-death generator Q, πQ = 0 solved
+  numerically (matches the closed form within 5e-14), time-in-state of the
+  simulation (closed form inside the 95 % CI for 26/26 states).
+- `formal/diagrams.py`: Graphviz `.dot`, `.png`, `.svg` for the five state
+  machines, the Petri net, its reachability graph and the Markov chain.
+- `rngtests.py`: PCG64, MINSTD and RANDU; chi-square, KS, runs, Ljung-Box,
+  serial pairs and triples, judged by a second-level test over 30 samples.
+  Only RANDU fails, and only on triples (its 15 planes). Sampling checks of
+  the project's own samplers (inverse transform, rejection) by KS.
+- CLI: `baggage formal` → `outputs/formal/formal.md`; `baggage rngtest` →
+  `outputs/rngtest/rngtest.md`; figures in `report/figures/`.
+- Tests: `tests/test_formal.py`, `tests/test_rngtests.py` (including
+  Park & Miller's published check value, a corrupted trace being rejected,
+  hand-checked time-in-state and Petri firing).

@@ -1,0 +1,289 @@
+digraph reachability {
+	bgcolor=white fontname=Helvetica fontsize=14 label="Graphe des marquages accessibles (46 marquages)" labelloc=t nodesep=0.25 pad=0.3 rankdir=TB ranksep=0.35
+	node [color="#9c9c9c" fontcolor="#191919" fontname=Helvetica fontsize=11]
+	edge [arrowsize=0.7 color="#666666" fontcolor="#666666" fontname=Helvetica fontsize=9.5]
+	node [fontsize=9]
+	edge [fontsize=8]
+	0 [label="M0
+hold:2
+pax@passport" color="#257de0" fillcolor="#eaf2fc" penwidth=1.8 peripheries=1 shape=box style="rounded,filled"]
+	1 [label="M1
+hold
+cart
+pax@passport" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	2 [label="M2
+hold:2
+pax walking" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	3 [label="M3
+cart:2
+pax@passport" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	4 [label="M4
+hold
+transit
+pax@passport
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	5 [label="M5
+hold
+cart
+pax walking" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	6 [label="M6
+hold:2
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	7 [label="M7
+cart
+transit
+pax@passport
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	8 [label="M8
+cart:2
+pax walking" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	9 [label="M9
+hold
+hall
+pax@passport" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	10 [label="M10
+hold
+transit
+pax walking
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	11 [label="M11
+hold
+cart
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	12 [label="M12
+cart
+hall
+pax@passport" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	13 [label="M13
+cart
+transit
+pax walking
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	14 [label="M14
+cart:2
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	15 [label="M15
+hold
+belt
+pax@passport
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	16 [label="M16
+hold
+hall
+pax walking" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	17 [label="M17
+hold
+transit
+pax@belt
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	18 [label="M18
+transit
+hall
+pax@passport
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	19 [label="M19
+cart
+belt
+pax@passport
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	20 [label="M20
+cart
+hall
+pax walking" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	21 [label="M21
+cart
+transit
+pax@belt
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	22 [label="M22
+hold
+belt
+pax walking
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	23 [label="M23
+hold
+hall
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	24 [label="M24
+hall:2
+pax@passport" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	25 [label="M25
+transit
+belt
+pax@passport
+(cart away, belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	26 [label="M26
+transit
+hall
+pax walking
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	27 [label="M27
+cart
+belt
+pax walking
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	28 [label="M28
+cart
+hall
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	29 [label="M29
+hold
+belt
+pax@belt
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	30 [label="M30
+hall
+belt
+pax@passport
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	31 [label="M31
+hall:2
+pax walking" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	32 [label="M32
+transit
+belt
+pax walking
+(cart away, belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	33 [label="M33
+transit
+hall
+pax@belt
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	34 [label="M34
+cart
+belt
+pax@belt
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	35 [label="M35
+hold
+picked
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	36 [label="M36
+hall
+belt
+pax walking
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	37 [label="M37
+hall:2
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	38 [label="M38
+transit
+belt
+pax@belt
+(cart away, belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	39 [label="M39
+cart
+picked
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	40 [label="M40
+hall
+belt
+pax@belt
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	41 [label="M41
+transit
+picked
+pax@belt
+(cart away)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	42 [label="M42
+hall
+picked
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	43 [label="M43
+belt
+picked
+pax@belt
+(belt full)" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	44 [label="M44
+picked:2
+pax@belt" color="#9c9c9c" fillcolor=white penwidth=1 peripheries=1 shape=box style="rounded,filled"]
+	45 [label="M45
+pax gone" color="#00b894" fillcolor="#d7f5ec" penwidth=1.8 peripheries=2 shape=box style="rounded,filled"]
+	0 -> 1 [label=unload]
+	0 -> 2 [label=passport_service]
+	1 -> 3 [label=unload]
+	1 -> 4 [label=dispatch]
+	1 -> 5 [label=passport_service]
+	2 -> 5 [label=unload]
+	2 -> 6 [label=walk_to_belt]
+	3 -> 7 [label=dispatch]
+	3 -> 8 [label=passport_service]
+	4 -> 7 [label=unload]
+	4 -> 9 [label=arrive_hall]
+	4 -> 10 [label=passport_service]
+	5 -> 8 [label=unload]
+	5 -> 10 [label=dispatch]
+	5 -> 11 [label=walk_to_belt]
+	6 -> 11 [label=unload]
+	7 -> 12 [label=arrive_hall]
+	7 -> 13 [label=passport_service]
+	8 -> 13 [label=dispatch]
+	8 -> 14 [label=walk_to_belt]
+	9 -> 12 [label=unload]
+	9 -> 15 [label=load_belt]
+	9 -> 16 [label=passport_service]
+	10 -> 13 [label=unload]
+	10 -> 16 [label=arrive_hall]
+	10 -> 17 [label=walk_to_belt]
+	11 -> 14 [label=unload]
+	11 -> 17 [label=dispatch]
+	12 -> 18 [label=dispatch]
+	12 -> 19 [label=load_belt]
+	12 -> 20 [label=passport_service]
+	13 -> 20 [label=arrive_hall]
+	13 -> 21 [label=walk_to_belt]
+	14 -> 21 [label=dispatch]
+	15 -> 19 [label=unload]
+	15 -> 22 [label=passport_service]
+	16 -> 20 [label=unload]
+	16 -> 22 [label=load_belt]
+	16 -> 23 [label=walk_to_belt]
+	17 -> 21 [label=unload]
+	17 -> 23 [label=arrive_hall]
+	18 -> 24 [label=arrive_hall]
+	18 -> 25 [label=load_belt]
+	18 -> 26 [label=passport_service]
+	19 -> 25 [label=dispatch]
+	19 -> 27 [label=passport_service]
+	20 -> 26 [label=dispatch]
+	20 -> 27 [label=load_belt]
+	20 -> 28 [label=walk_to_belt]
+	21 -> 28 [label=arrive_hall]
+	22 -> 27 [label=unload]
+	22 -> 29 [label=walk_to_belt]
+	23 -> 28 [label=unload]
+	23 -> 29 [label=load_belt]
+	24 -> 30 [label=load_belt]
+	24 -> 31 [label=passport_service]
+	25 -> 30 [label=arrive_hall]
+	25 -> 32 [label=passport_service]
+	26 -> 31 [label=arrive_hall]
+	26 -> 32 [label=load_belt]
+	26 -> 33 [label=walk_to_belt]
+	27 -> 32 [label=dispatch]
+	27 -> 34 [label=walk_to_belt]
+	28 -> 33 [label=dispatch]
+	28 -> 34 [label=load_belt]
+	29 -> 34 [label=unload]
+	29 -> 35 [label=pick]
+	30 -> 36 [label=passport_service]
+	31 -> 36 [label=load_belt]
+	31 -> 37 [label=walk_to_belt]
+	32 -> 36 [label=arrive_hall]
+	32 -> 38 [label=walk_to_belt]
+	33 -> 37 [label=arrive_hall]
+	33 -> 38 [label=load_belt]
+	34 -> 38 [label=dispatch]
+	34 -> 39 [label=pick]
+	35 -> 39 [label=unload]
+	36 -> 40 [label=walk_to_belt]
+	37 -> 40 [label=load_belt]
+	38 -> 40 [label=arrive_hall]
+	38 -> 41 [label=pick]
+	39 -> 41 [label=dispatch]
+	40 -> 42 [label=pick]
+	41 -> 42 [label=arrive_hall]
+	42 -> 43 [label=load_belt]
+	43 -> 44 [label=pick]
+	44 -> 45 [label=exit]
+}

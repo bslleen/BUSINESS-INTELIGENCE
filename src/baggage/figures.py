@@ -303,3 +303,100 @@ def validation_little(little: pd.DataFrame, out: Path, lang: str = "fr") -> Path
     axes[0].set_ylabel(L["L"], fontsize=8.5)
     axes[0].legend(fontsize=8.5, loc="upper left")
     return _save(fig, out)
+
+
+# --------------------------------------------------------------------------- #
+# Markov chain and random numbers (Phase 4b)
+# --------------------------------------------------------------------------- #
+
+def markov_pi(table: pd.DataFrame, out: Path, lang: str = "fr") -> Path:
+    """π_k: closed form (bars), πQ = 0 (marks), simulated share of time (points with 95 % CI)."""
+    _style()
+    fr = lang == "fr"
+    k = table["k"].to_numpy()
+    fig, ax = plt.subplots(figsize=(9, 3.8))
+    ax.bar(k, table["pi_closed_form_binned"], width=0.7, color="#cce3fd", label="forme close" if fr else "closed form",
+           zorder=1)
+    num = table["k"] < table["k"].max()
+    ax.plot(k[num], table["pi_ctmc"][num], "_", ms=14, mew=2, color=TEXT, label="π Q = 0 (numérique)" if fr
+            else "π Q = 0 (numerical)", zorder=2)
+    ax.errorbar(k, table["sim_mean"], yerr=table["sim_half_width"], fmt="o", ms=4.5, color=BLUE, mec="white",
+                mew=0.8, ecolor=BLUE, elinewidth=1.2, capsize=2,
+                label="simulation, part du temps (IC 95 %)" if fr else "simulation, share of time (95 % CI)", zorder=3)
+    labels = [str(i) for i in k[:-1]] + [f"≥{k[-1]}"]
+    ax.set_xticks(k, labels, fontsize=7.5)
+    ax.set_xlabel("k : passagers au contrôle passeport" if fr else "k: passengers in passport control")
+    ax.set_ylabel("π_k")
+    ax.grid(axis="x", visible=False)
+    a = table.attrs
+    ax.set_title((f"Loi stationnaire M/M/{a['c']}, ρ = {a['rho']}" if fr else f"Stationary distribution M/M/{a['c']}, ρ = {a['rho']}"))
+    ax.legend(fontsize=8.5)
+    return _save(fig, out)
+
+
+def rng_planes(samples: dict[str, np.ndarray], out: Path, lang: str = "fr", n_points: int = 6000) -> Path:
+    """Consecutive triples (u_n, u_n+1, u_n+2) seen edge-on to RANDU's planes 9x - 6y + z = integer."""
+    _style()
+    fr = lang == "fr"
+    normal = np.array([9.0, -6.0, 1.0])
+    view = np.cross(normal, [0.0, 0.0, 1.0])          # a direction lying in the planes
+    azim = float(np.degrees(np.arctan2(view[1], view[0])))
+    names = list(samples)
+    fig = plt.figure(figsize=(4.2 * len(names), 4.4))
+    for i, name in enumerate(names):
+        u = samples[name][: 3 * n_points]
+        x, y, z = u[:-2:3], u[1:-1:3], u[2::3]
+        ax = fig.add_subplot(1, len(names), i + 1, projection="3d")
+        ax.scatter(x, y, z, s=0.6, color=ORANGE if "RANDU" in name else BLUE, alpha=0.7, depthshade=False)
+        ax.view_init(elev=0, azim=azim)
+        ax.set_title(name.split(" (")[0], fontsize=10.5, loc="center")
+        ax.set_xticks([]); ax.set_yticks([]); ax.set_zticks([])
+        ax.set_box_aspect((1, 1, 1))
+    fig.suptitle(("Triplets consécutifs vus dans l'axe des plans 9x − 6y + z = entier : RANDU tombe sur 15 plans"
+                  if fr else "Consecutive triples seen along the planes 9x − 6y + z = integer: RANDU lies on 15 planes"),
+                 fontsize=10.5, y=0.98)
+    return _save(fig, out)
+
+
+def rng_autocorr(acf: pd.DataFrame, n: int, out: Path, lang: str = "fr") -> Path:
+    _style()
+    fr = lang == "fr"
+    gens = list(dict.fromkeys(acf["generator"]))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
+    band = 1.96 / np.sqrt(n)
+    ax.axhspan(-band, band, color="#ececec", zorder=0, label="±1.96/√n (95 %)")
+    ax.axhline(0, color=TEXT_2, lw=0.8)
+    for j, (gen, color) in enumerate(zip(gens, (BLUE, AQUA, ORANGE))):
+        d = acf[acf["generator"] == gen]
+        ax.plot(d["lag"] + (j - 1) * 0.18, d["r"], "o", ms=5, color=color, mec="white", mew=0.8,
+                label=gen.split(" (")[0])
+    ax.set_xticks(range(1, 11))
+    ax.set_xlabel("décalage (lag)" if fr else "lag")
+    ax.set_ylabel("autocorrélation r_k")
+    ax.legend(fontsize=8, ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.22))
+    return _save(fig, out)
+
+
+def sampling_check(samples: dict[str, np.ndarray], cases: dict, out: Path, lang: str = "fr",
+                   specs=("exp(75)", "tri(60, 90, 150)", "norm(300, 90, min=60)")) -> Path:
+    """Histogram of the project's samplers vs the theoretical density."""
+    _style()
+    fr = lang == "fr"
+    fig, axes = plt.subplots(1, len(specs), figsize=(4.3 * len(specs), 3.4))
+    for ax, spec in zip(axes, specs):
+        x = samples[spec]
+        method, dist = cases[spec]
+        lo, hi = np.percentile(x, [0, 99.5])
+        ax.hist(x, bins=60, range=(lo, hi), density=True, color="#cce3fd", edgecolor="white", linewidth=0.4,
+                label="échantillon" if fr else "sample")
+        grid = np.linspace(lo, hi, 400)
+        ax.plot(grid, dist.pdf(grid), color=BLUE, lw=2, label="densité théorique" if fr else "theoretical density")
+        ax.set_title(spec)
+        fr_methods = {"inverse transform: x = -m ln(1 - U)": "inversion : x = −m ln(1 − U)",
+                      "inverse transform, two branches": "inversion, deux branches",
+                      "normal + rejection (truncation)": "loi normale + rejet (troncature)",
+                      "NumPy normal (no closed-form inverse)": "loi normale NumPy"}
+        ax.set_xlabel(fr_methods.get(method, method) if fr else method, fontsize=8.5, color=TEXT_2)
+        ax.set_yticks([])
+    axes[0].legend(fontsize=8)
+    return _save(fig, out)

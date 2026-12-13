@@ -17,10 +17,13 @@ import pandas as pd
 
 from .experiment import Replications, paired_difference, replications_from_frame, summarize
 
-# A difference in minutes is "practically relevant" only if it is significant AND at
-# least this large. With 40 paired replications, CIs are so narrow that a 1-second
-# change can be statistically significant; such a change does not matter to anyone.
+# Practical significance threshold, part of the method (PLAN.md §7): a change in a
+# waiting time smaller than 15 s is not noticeable for a passenger. A difference is
+# reported as a finding only if it is statistically significant (CI on one side of 0)
+# AND at least this large. Both conditions are needed: with 40 paired replications
+# the CIs are narrow enough to detect differences of about a second.
 PRACTICAL_MIN = 0.25   # minutes (15 s)
+BELOW = "below the practical significance threshold"
 
 
 # --------------------------------------------------------------------------- #
@@ -92,7 +95,7 @@ def marginal_table(runs: dict[tuple[str, float], Replications], cfg: str, metric
             continue
         d = paired_difference(runs[(cfg, v)], runs[(cfg, values[i - 1])], [metric])
         gains.append((values[i - 1], v, d))
-        mark = "" if relevant(d, metric) else (" (n.s.)" if not significant(d, metric) else " (< 15 s)")
+        mark = "" if relevant(d, metric) else (" (n.s.)" if not significant(d, metric) else " (significant, but < 15 s: not noticeable)")
         lines.append(f"| {_fmt_value(v)} | {cell} | {diff_text(d, metric)}{mark} |")
     return "\n".join(lines), gains
 
@@ -123,7 +126,7 @@ def _agents(c: dict, sweeps: dict) -> str:
         sentence += ": every extra agent helps less than the one before (diminishing returns)"
     if small is not None:
         sentence += (f"; from the {_fmt_value(small)}th agent on, each extra agent saves less than "
-                     f"{PRACTICAL_MIN * 60:.0f} s")
+                     f"{PRACTICAL_MIN * 60:.0f} s, {BELOW}")
     text.append(sentence + ".\n")
     text.append(table)
     return "\n".join(text)
@@ -166,7 +169,7 @@ def _carts(c: dict, sweeps: dict) -> str:
     ]
     if plateau is not None:
         lines.append(f"Cart-capacity sweep: small carts hurt, but beyond {_fmt_value(plateau)} bags per cart a "
-                     f"bigger cart changes the mean wait by less than {PRACTICAL_MIN * 60:.0f} s.\n")
+                     f"bigger cart changes the mean wait by less than {PRACTICAL_MIN * 60:.0f} s ({BELOW}).\n")
     lines.append(table)
     return "\n".join(lines)
 
@@ -209,18 +212,34 @@ def _second_carousel(c: dict, sweeps: dict) -> str:
         v = verdict(dg, "carousel_wait_mean")
         is_useful = v == "significantly better" and relevant(dg, "carousel_wait_mean")
         (useful if is_useful else useless).append((g, dg))
-        label = v if relevant(dg, "carousel_wait_mean") or v == "no significant difference" else f"{v}, but < 15 s"
+        label = v if relevant(dg, "carousel_wait_mean") or v == "no significant difference" else f"{v}, but < 15 s: not noticeable"
         rows.append(f"| {_fmt_value(g)} | {diff_text(dg, 'carousel_wait_mean')} | {diff_text(dg, 'total_time_mean')} | {label} |")
     ug, ng = [g for g, _ in useful], [g for g, _ in useless]
     if ug and ng and max(ug) < min(ng):
-        gains = [abs(dg.loc["carousel_wait_mean", "diff_mean"]) for _, dg in useful]
-        first_useless = useless[0][1].loc["carousel_wait_mean", "diff_mean"]
-        rule = (f"**Rule: open a second carousel when the two flights land less than {_fmt_value(min(ng))} min apart.** "
-                f"At the gaps tested up to {_fmt_value(max(ug))} min it shortens the mean carousel wait by "
-                f"{min(gains):.2f}–{max(gains):.2f} min. At {_fmt_value(min(ng))} min apart the gain is already "
-                f"{abs(first_useless) * 60:.0f} s, below the {PRACTICAL_MIN * 60:.0f} s relevance threshold: the first "
-                f"flight's bags are cleared before the second flight's arrive. The exact threshold lies between "
-                f"{_fmt_value(max(ug))} and {_fmt_value(min(ng))} min (no gap tested in between).")
+        def ci_s(dg):
+            r = dg.loc["carousel_wait_mean"]
+            return abs(r["diff_mean"]) * 60, abs(r["diff_ci_high"]) * 60, abs(r["diff_ci_low"]) * 60
+        # "clear": even the CI bound closest to 0 is beyond the threshold; "borderline": the mean is
+        # beyond it but the CI straddles it.
+        clear = [g for g, dg in useful if ci_s(dg)[1] >= PRACTICAL_MIN * 60]
+        border = [g for g, dg in useful if ci_s(dg)[1] < PRACTICAL_MIN * 60]
+        cut = min(ng)
+        below_mean = ci_s(useless[0][1])[0]
+        parts = []
+        if clear:
+            g = max(clear)
+            m, lo, hi = ci_s(dict(useful)[g])
+            parts.append(f"**Rule: open a second carousel when the two flights land {_fmt_value(g)} min apart or "
+                         f"less.** At {_fmt_value(g)} min it still saves {m:.0f} s of carousel wait (95 % CI "
+                         f"{lo:.0f}–{hi:.0f} s, entirely above the 15 s threshold).")
+        for g in border:
+            m, lo, hi = ci_s(dict(useful)[g])
+            parts.append(f"At {_fmt_value(g)} min the gain is {m:.0f} s (95 % CI {lo:.0f}–{hi:.0f} s): the CI "
+                         f"straddles the 15 s threshold, so {_fmt_value(g)} min is the borderline case.")
+        parts.append(f"From {_fmt_value(cut)} min apart the gain ({below_mean:.0f} s) is {BELOW}: the first "
+                     f"flight's bags are cleared from the belt before the second flight's arrive, so one belt is "
+                     f"enough. Gaps were tested every minute from 5 to 10 min.")
+        rule = " ".join(parts)
     elif ug and not ng:
         rule = "**A second carousel pays off at every gap tested.**"
     elif not ug:
@@ -255,9 +274,14 @@ def write_findings(compare_dir: Path, sweeps_dir: Path, out: Path) -> Path:
         "# Main findings\n",
         f"{reps} replications per scenario and per sweep point (seeds {seeds.min()}–{seeds.max()}, the same "
         f"everywhere: common random numbers). Differences are **paired** by seed, with 95 % Student-t confidence "
-        f"intervals. \"Significant\" means the whole CI is on one side of 0; a significant change smaller than "
-        f"{PRACTICAL_MIN * 60:.0f} s is reported but treated as negligible. Times in minutes. Generated by "
+        f"intervals. Times in minutes. Generated by "
         f"`baggage findings` from `{compare_dir}` and `{sweeps_dir}`.",
+        "**Decision rule (set in the method, PLAN.md §7).** A difference counts as a finding when it is "
+        "(1) *statistically significant*: the whole 95 % CI of the paired difference is on one side of 0, and "
+        f"(2) *practically significant*: for a waiting time, at least {PRACTICAL_MIN * 60:.0f} s. Below "
+        f"{PRACTICAL_MIN * 60:.0f} s a change is not noticeable for a passenger. Both conditions are needed "
+        "because 40 paired replications detect differences of about one second, which are real for the model "
+        "but irrelevant for passengers. Such differences are still shown, marked as below the threshold.",
         _agents(c, sweeps),
         _priority(c),
         _carts(c, sweeps),

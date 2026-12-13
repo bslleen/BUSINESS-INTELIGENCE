@@ -254,14 +254,15 @@ def sweep(config: Config, path: str, values: Sequence[Any], reps: int, jobs: int
 # Sensitivity presets from PLAN.md §7 (+ the gap between the two flights).
 SCENARIOS_DIR = PROJECT_ROOT / "configs" / "scenarios"
 BASELINE_PATH = PROJECT_ROOT / "configs" / "baseline.yaml"
+FLIGHT_GAPS = [0, 3, 5, 6, 7, 8, 9, 10, 15]   # min; 6-9 locate the second-carousel cut-off to the minute
 SWEEP_PRESETS: dict[str, list[tuple[Path, str, list]]] = {
     "agents": [(BASELINE_PATH, "ramp.agents", [2, 3, 4, 5, 6])],
     "cart_capacity": [(BASELINE_PATH, "carts.capacity", [20, 30, 40, 50, 60])],
     "booths": [(BASELINE_PATH, "passport.booths", [2, 3, 4, 5, 6, 7, 8])],
     "belt_speed": [(BASELINE_PATH, "carousels[*].speed_mps", [0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60])],
     "flight_gap": [
-        (SCENARIOS_DIR / "s4_two_flights_same_belt.yaml", "flights[1].on_blocks_min", [0, 3, 5, 10, 15]),
-        (SCENARIOS_DIR / "s5_two_flights_two_belts.yaml", "flights[1].on_blocks_min", [0, 3, 5, 10, 15]),
+        (SCENARIOS_DIR / "s4_two_flights_same_belt.yaml", "flights[1].on_blocks_min", FLIGHT_GAPS),
+        (SCENARIOS_DIR / "s5_two_flights_two_belts.yaml", "flights[1].on_blocks_min", FLIGHT_GAPS),
     ],
 }
 

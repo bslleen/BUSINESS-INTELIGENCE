@@ -1,0 +1,14 @@
+digraph flight {
+	bgcolor=white fontname=Helvetica fontsize=14 label="Automate du vol" labelloc=t nodesep=0.35 pad=0.3 rankdir=TB ranksep=0.45
+	node [color="#9c9c9c" fontcolor="#191919" fontname=Helvetica fontsize=11]
+	edge [arrowsize=0.7 color="#666666" fontcolor="#666666" fontname=Helvetica fontsize=9.5]
+	__start [label="" color="#191919" shape=point width=0.12]
+	APPROACHING [label=APPROACHING color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	ON_STAND [label="ON STAND" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	UNLOADING [label=UNLOADING color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	HOLD_EMPTY [label="HOLD EMPTY" color="#00b894" fillcolor="#d7f5ec" penwidth=1.4 peripheries=2 shape=box style="rounded,filled"]
+	__start -> APPROACHING
+	APPROACHING -> ON_STAND [label=on_blocks]
+	ON_STAND -> UNLOADING [label=door_open]
+	UNLOADING -> HOLD_EMPTY [label=hold_empty]
+}

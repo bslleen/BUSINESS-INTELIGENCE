@@ -294,6 +294,22 @@ IN_HALL --load--> ON_BELT --pass [owner absent or missed]--> ON_BELT
 ON_BELT --pass [owner present, grab]--> PICKED
 ```
 
+**As implemented (Phase 4b).** Two changes so that every trace event is exactly one FSM input:
+
+- Passenger: the last pick does not end the passenger; it leads to `ALL_BAGS`, and the trace's `exit` event leads to `EXITED` (one passenger event = one transition). Events: `deplaned`, `arrive_passport_queue`, `start_passport`, `end_passport`, `arrive_carousel` [n_bags > 0], `exit` [n_bags = 0] from `WALKING_TO_CAROUSEL`, `pick` (a bag `picked` row whose ref is the passenger).
+- Bag: the model puts an unloaded bag next to the aircraft before a cart takes it (Phase 2), so there is a state `ON_GROUND` between `IN_HOLD` and `ON_CART`. Passes while the owner is absent are not events (the belt is analytic): only `missed` [owner present, no grab] and `picked` [owner present, grab] appear.
+
+```
+Passenger: ON_BOARD -deplaned-> WALKING_TO_PASSPORT -arrive_passport_queue-> IN_QUEUE -start_passport-> AT_BOOTH
+           -end_passport-> WALKING_TO_CAROUSEL -arrive_carousel [n_bags>0]-> WAITING_BAGS
+           WALKING_TO_CAROUSEL -exit [n_bags=0]-> EXITED
+           WAITING_BAGS -pick [remaining>1]-> WAITING_BAGS ;  WAITING_BAGS -pick [remaining=1]-> ALL_BAGS -exit-> EXITED
+Bag:       IN_HOLD -unloaded-> ON_GROUND -on_cart-> ON_CART -cart_depart-> IN_TRANSIT -arrive_hall-> IN_HALL
+           -on_belt-> ON_BELT -missed-> ON_BELT ;  ON_BELT -picked-> PICKED
+```
+
+Three more machines cover the remaining trace rows, so that **every row of every trace** is checked: cart (`AT_STAND → TO_HALL → AT_HALL → EMPTY → TO_APRON → AT_STAND`), flight (`APPROACHING → ON_STAND → UNLOADING → HOLD_EMPTY`) and belt loader (`WORKING ⇄ BLOCKED`).
+
 Implementation:
 
 - `fsm.py` defines states, events and a transition table for each.
@@ -444,8 +460,9 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 - **Common random numbers:** replication r uses the same seed across scenarios. Use separate RNG streams per process (arrivals, service, unloading…) so that changing one parameter doesn't shift the other streams. *Implemented:* replication r (r = 0 … R−1) uses seed = `config.seed` + r, so seeds 1…30 by default, in every scenario.
 - **Comparison:** paired differences vs baseline with a CI. A scenario counts as "significantly better" if the CI is entirely below 0.
 - **Policy vs stress (added after Phase 3).** Each scenario file has `kind: policy | stress`. *Policy* scenarios are levers the airport controls (s1, s2, s3, s6): compared with the baseline **with** a ✓/✗ verdict. *Stress* scenarios impose more demand or worse conditions (s4, s5, s7, s8): their difference from the baseline is shown with its CI but **without** a verdict, since being worse is the imposed effect, not a finding. One extra pair with the same demand gets a verdict: **s5 vs s4** (one vs two carousels).
-- **Findings.** `baggage findings` writes `outputs/compare/findings.md`: the five main conclusions, each with its paired differences and CIs, regenerated from the saved replications (no number typed by hand). A significant difference smaller than 15 s is reported but treated as practically negligible.
-- **Sensitivity analysis:** one-at-a-time sweeps (agents 2→6, cart capacity 20→60, booths 2→8, belt speed 0.3→0.6) with line plots of mean wait and CI bands. *Added in Phase 3:* the gap between the two flights (0, 3, 5, 10, 15 min) for the same-carousel (s4) and two-carousel (s5) setups.
+- **Findings.** `baggage findings` writes `outputs/compare/findings.md`: the five main conclusions, each with its paired differences and CIs, regenerated from the saved replications (no number typed by hand).
+- **Decision rule: statistical and practical significance.** A difference is a finding only if it is (1) *statistically significant*: the 95 % CI of the paired difference lies entirely on one side of 0; and (2) *practically significant*: for a waiting time, |difference| ≥ **15 s**, the smallest change a passenger would notice. The threshold is part of the method, fixed before reading the results' wording. Both conditions are needed because 40 paired replications with common random numbers detect differences of about one second, which are real for the model but meaningless for passengers. Differences under 15 s are still shown, marked as below the threshold.
+- **Sensitivity analysis:** one-at-a-time sweeps (agents 2→6, cart capacity 20→60, booths 2→8, belt speed 0.3→0.6) with line plots of mean wait and CI bands. *Added in Phase 3:* the gap between the two flights (0, 3, 5, 6, 7, 8, 9, 10, 15 min; 6–9 added to locate the cut-off to the minute) for the same-carousel (s4) and two-carousel (s5) setups.
 - **Bottleneck insight** to show in the report: speeding up passport control can increase carousel wait, because passengers arrive before their bags. The model should demonstrate this (scenarios s6 vs s7).
 
 ### Scenarios
@@ -465,6 +482,8 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 *Baseline rebalanced after Phase 2:* with 4 booths and exp(75) service, passport control needed about 50 min of work for 160 passengers and dominated every wait. The baseline now uses 6 booths and exp(45). The old values are kept as s8.
 
 ## 8. Verification and validation
+
+**Vérification vs validation (Phase 4 report structure).** `outputs/validation/validation.md` has two parts. *Vérification* (is the model built right?): the deterministic case computed by hand, conservation / ordering / capacity / state-machine conformity on every run of every scenario, and Little's law, a consistency check that holds exactly on any finite run (it tests the code's two ways of computing the same quantity, not the realism of the model). *Validation* (is it the right model?): the M/M/c sub-model vs Erlang C, and face validity of first/last bag.
 
 **Unit tests (pytest):**
 
@@ -493,6 +512,7 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 - Tests on U(0,1) samples: chi-square (uniformity, k bins), Kolmogorov–Smirnov, runs test (independence), autocorrelation at lags 1–10, and a 2D/3D scatter of consecutive pairs/triples (RANDU's planes show up clearly).
 - Sampling checks (course "échantillonnage"): verify the exponential, triangular and normal samplers with KS tests against the theoretical CDF. Show the inverse transform method for exponential and triangular in the report.
 - Output: a results table (statistic, p-value, accept/reject at α = 0.05) and figures.
+- *As implemented (Phase 4b):* the simple LCG is MINSTD (x ← 16807·x mod 2³¹ − 1). Because a perfect generator still rejects about 1 test in 20 at α = 0.05, the verdict is a **second-level test**: each test is run on 30 independent samples of 100 000 numbers, and a Kolmogorov–Smirnov test checks that the 30 p-values are uniform; a generator fails a test if that second-level p-value is below 0.01. The serial test on triples uses 16 × 16 × 16 cells: the grid must be fine compared with the spacing of RANDU's 15 planes.
 
 ## 9. Dashboard (Streamlit)
 
