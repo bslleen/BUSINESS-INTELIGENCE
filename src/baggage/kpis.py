@@ -121,7 +121,7 @@ def level_stats(times: pd.Series, deltas: pd.Series) -> dict:
     duration = t[-1] - t[0]
     average = float(np.sum(level[:-1] * np.diff(t)) / duration) if duration > 0 else 0.0
     i = int(np.argmax(level))
-    return {"peak": int(level[i]), "average": round(average, 4), "max_time": float(t[i])}
+    return {"peak": int(level[i]), "average": average, "max_time": float(t[i])}
 
 
 def union_length(intervals: list[tuple[float, float]]) -> float:
@@ -307,7 +307,7 @@ def compute_kpis(trace: Trace) -> dict:
         blocked = _blocked_intervals(loader_ev[loader_ev["ref"] == cid], end)
         carousels[cid] = {
             "peak_bags_on_belt": belt_level["peak"],
-            "avg_bags_on_belt": belt_level["average"],
+            "avg_bags_on_belt": round(belt_level["average"], 4),
             "capacity_bags": c["capacity_bags"],
             "belt_full_blocking_min": _min(union_length(blocked)),     # real time
             "loader_blocked_min": _min(sum(e - s for s, e in blocked)),  # summed over loaders
@@ -320,7 +320,7 @@ def compute_kpis(trace: Trace) -> dict:
     queue_ev = queue_ev[queue_ev["event"].isin(["arrive_passport_queue", "start_passport"])]
     queue = level_stats(queue_ev["t"], queue_ev["event"].map({"arrive_passport_queue": 1, "start_passport": -1}))
     passport = {
-        "avg_queue_length": queue["average"],
+        "avg_queue_length": round(queue["average"], 4),
         "max_queue_length": queue["peak"],
         "avg_wait_min": _min(pax["passport_wait"].mean()),
     }

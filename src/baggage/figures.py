@@ -25,6 +25,8 @@ LABELS = {
         "carousel_wait_mean": "Attente au tapis, moyenne (min)",
         "total_time_mean": "Temps total, moyenne (min)",
         "diff": "Différence appariée vs référence (min)",
+        "diff_generic": "Différence appariée, IC 95 % (min)",
+        "no_verdict": "Scénarios de stress : effet imposé, montré sans verdict (IC 95 %, mêmes graines).",
         "better": "significativement mieux",
         "worse": "significativement moins bien",
         "ns": "pas de différence significative",
@@ -46,6 +48,8 @@ LABELS = {
         "carousel_wait_mean": "Carousel wait, mean (min)",
         "total_time_mean": "Total time, mean (min)",
         "diff": "Paired difference vs baseline (min)",
+        "diff_generic": "Paired difference, 95 % CI (min)",
+        "no_verdict": "Stress scenarios: imposed change, shown without a verdict (95 % CI, same seeds).",
         "better": "significantly better",
         "worse": "significantly worse",
         "ns": "no significant difference",
@@ -120,29 +124,36 @@ def compare_means(summaries: dict[str, pd.DataFrame], out: Path, lang: str = "fr
     return _save(fig, out)
 
 
-def compare_paired(diffs: dict[str, pd.DataFrame], out: Path, lang: str = "fr",
+def compare_paired(comparisons: list, out: Path, lang: str = "fr", verdicts: bool = True,
                    metrics=("carousel_wait_mean", "total_time_mean")) -> Path:
-    """Forest plot of paired differences vs baseline, with the significance verdict."""
+    """Forest plot of paired differences (each ``comparison`` has .label and .diff).
+
+    With ``verdicts``: points colored better / worse / n.s. Without (stress
+    scenarios): one neutral color and no verdict, the change being imposed.
+    """
     _style()
     L = LABELS[lang]
-    names = [n for n in diffs if n != "baseline"]
-    y = np.arange(len(names))[::-1]
+    y = np.arange(len(comparisons))[::-1]
     colors = {"significantly better": BLUE, "significantly worse": ORANGE}
-    fig, axes = plt.subplots(1, len(metrics), figsize=(5.2 * len(metrics), 0.42 * len(names) + 1.6), sharey=True)
+    fig, axes = plt.subplots(1, len(metrics), figsize=(5.2 * len(metrics), 0.42 * len(comparisons) + 1.6),
+                             sharey=True)
     for ax, m in zip(np.atleast_1d(axes), metrics):
         ax.axvline(0, color=TEXT_2, lw=1)
-        for yi, n in zip(y, names):
-            row = diffs[n].loc[m]
-            c = colors.get(row["verdict"], NEUTRAL)
+        for yi, comp in zip(y, comparisons):
+            row = comp.diff.loc[m]
+            c = colors.get(row["verdict"], NEUTRAL) if verdicts else TEXT_2
             ax.plot([row["diff_ci_low"], row["diff_ci_high"]], [yi, yi], color=c, lw=2, solid_capstyle="round")
             ax.plot(row["diff_mean"], yi, "o", ms=7, color=c, mec="white", mew=1.5, zorder=3)
         ax.set_title(L[m])
-        ax.set_xlabel(L["diff"])
+        ax.set_xlabel(L["diff_generic"])
         ax.grid(axis="y", visible=False)
-    np.atleast_1d(axes)[0].set_yticks(y, [scenario_label(n) for n in names])
-    handles = [plt.Line2D([], [], color=c, marker="o", lw=2, label=L[k])
-               for k, c in (("better", BLUE), ("worse", ORANGE), ("ns", NEUTRAL))]
-    fig.legend(handles=handles, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.06), fontsize=8.5)
+    np.atleast_1d(axes)[0].set_yticks(y, [c.label for c in comparisons])
+    if verdicts:
+        handles = [plt.Line2D([], [], color=c, marker="o", lw=2, label=L[k])
+                   for k, c in (("better", BLUE), ("worse", ORANGE), ("ns", NEUTRAL))]
+        fig.legend(handles=handles, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.0), fontsize=8.5)
+    else:
+        fig.text(0.01, -0.09, L["no_verdict"], fontsize=8, color=TEXT_2)
     return _save(fig, out)
 
 
@@ -223,4 +234,72 @@ def sweep_plot(results: pd.DataFrame, out: Path, lang: str = "fr",
         np.atleast_1d(axes)[0].legend(fontsize=8.5)
     n = int(results["n"].iloc[0])
     fig.text(0.01, -0.03, f"{L['ci']} ({n} {L['reps']})", fontsize=8, color=TEXT_2)
+    return _save(fig, out)
+
+
+# --------------------------------------------------------------------------- #
+# Validation (Phase 4)
+# --------------------------------------------------------------------------- #
+
+AQUA = "#00b894"   # categorical slot 3
+
+VALIDATION_LABELS = {
+    "fr": {"Wq": "Attente en file Wq (s)", "Lq": "Longueur de file Lq", "p_wait": "P(attente > 0)",
+           "rho": "Taux d'utilisation ρ", "theory": "théorie (Erlang C)", "sim": "simulation (IC 95 %)",
+           "L": "L : nombre moyen présent (compteur)", "lw": "λ·W : débit × temps moyen (individus)",
+           "passport_queue": "file du passeport", "passport_hall": "salle du passeport",
+           "carousel_area": "zone du tapis", "identity": "L = λW"},
+    "en": {"Wq": "Queue wait Wq (s)", "Lq": "Queue length Lq", "p_wait": "P(wait > 0)",
+           "rho": "Utilization ρ", "theory": "theory (Erlang C)", "sim": "simulation (95 % CI)",
+           "L": "L: mean number present (counter)", "lw": "λ·W: throughput × mean time (individuals)",
+           "passport_queue": "passport queue", "passport_hall": "passport hall",
+           "carousel_area": "carousel area", "identity": "L = λW"},
+}
+
+
+def validation_mmc(table: pd.DataFrame, out: Path, lang: str = "fr", metrics=("Wq", "Lq", "p_wait")) -> Path:
+    """Exact Erlang C curve vs simulation (points with 95 % CI), one panel per metric."""
+    from .theory import arrival_rate_for, mmc
+
+    _style()
+    L = VALIDATION_LABELS[lang]
+    c, mu = int(table["c"].iloc[0]), 1.0 / float(table["mean_service_s"].iloc[0])
+    grid = np.linspace(0.3, min(0.95, table["rho"].max() + 0.04), 120)
+    curve = [mmc(arrival_rate_for(r, mu, c), mu, c) for r in grid]
+    fig, axes = plt.subplots(1, len(metrics), figsize=(4.3 * len(metrics), 3.5))
+    for ax, m in zip(axes, metrics):
+        d = table[table["metric"] == m].sort_values("rho")
+        ax.plot(grid, [getattr(r, m) for r in curve], color=TEXT_2, lw=1.5, ls="--", label=L["theory"], zorder=2)
+        ax.errorbar(d["rho"], d["sim_mean"], yerr=d["half_width"], fmt="o", color=BLUE, ms=6, mec="white",
+                    mew=1.2, ecolor=BLUE, elinewidth=1.5, capsize=3, label=L["sim"], zorder=3)
+        ax.set_title(L[m])
+        ax.set_xlabel(L["rho"])
+        ax.set_ylim(bottom=0)
+    axes[0].legend(fontsize=8.5, loc="upper left")
+    fig.text(0.01, -0.04, f"M/M/{c}, 1/μ = {1 / mu:g} s", fontsize=8, color=TEXT_2)
+    return _save(fig, out)
+
+
+def validation_little(little: pd.DataFrame, out: Path, lang: str = "fr") -> Path:
+    """L (time-average counter) against λW (individual times), one panel per area; points sit on y = x."""
+    _style()
+    L = VALIDATION_LABELS[lang]
+    areas = ("passport_queue", "passport_hall", "carousel_area")
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8))
+    for ax, color, area in zip(axes, (BLUE, ORANGE, AQUA), areas):
+        d = little[little["area"] == area]
+        hi = float(max(d["L"].max(), d["lambda_W"].max())) * 1.05
+        ax.plot([0, hi], [0, hi], color=TEXT_2, lw=1, ls="--", zorder=1, label=L["identity"])
+        ax.plot(d["lambda_W"], d["L"], "o", ms=5, color=color, mec="white", mew=0.8, zorder=2)
+        ax.set_xlim(0, hi)
+        ax.set_ylim(0, hi)
+        ax.set_aspect("equal")
+        err = d["rel_error"].max()
+        ax.set_title(L[area])
+        word = "écart relatif max" if lang == "fr" else "max relative error"
+        ax.text(0.97, 0.04, f"{word} : {err:.0e}" if lang == "fr" else f"{word}: {err:.0e}",
+                transform=ax.transAxes, ha="right", va="bottom", fontsize=8, color=TEXT_2)
+        ax.set_xlabel(L["lw"], fontsize=8.5)
+    axes[0].set_ylabel(L["L"], fontsize=8.5)
+    axes[0].legend(fontsize=8.5, loc="upper left")
     return _save(fig, out)

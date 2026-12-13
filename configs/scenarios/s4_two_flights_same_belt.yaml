@@ -1,5 +1,6 @@
 extends: ../baseline.yaml
 name: s4_two_flights_same_belt
+kind: stress          # more demand or worse conditions: no better/worse verdict
 description: "2nd flight (B738, 180 pax) 3 min later on the SAME carousel. Question: congestion, mixed bags"
 # Lists replace the parent list, so both flights are listed here.
 flights:

@@ -214,21 +214,41 @@ def with_param(config: Config, path: str, value: Any) -> Config:
     return Config.model_validate(data)
 
 
-def sweep(config: Config, path: str, values: Sequence[Any], reps: int, jobs: int = 1) -> pd.DataFrame:
-    """One-at-a-time sweep: for each value, R replications (same seeds: CRN).
+def sweep_runs(config: Config, path: str, values: Sequence[Any], reps: int, jobs: int = 1) -> dict[Any, Replications]:
+    """One-at-a-time sweep: for each value, R replications (same seeds: CRN)."""
+    return {value: replicate(with_param(config, path, value), reps, jobs=jobs, name=f"{path}={value}")
+            for value in values}
 
-    Returns one row per (value, metric) with the mean and 95 % CI.
-    """
+
+def sweep_summary(config_name: str, path: str, runs: dict[Any, Replications]) -> pd.DataFrame:
+    """One row per (value, metric) with the mean and 95 % CI."""
     rows = []
-    for value in values:
-        r = replicate(with_param(config, path, value), reps, jobs=jobs, name=f"{path}={value}")
+    for value, r in runs.items():
         s = summarize(r)
         s.insert(0, "value", value)
         rows.append(s.rename_axis("metric").reset_index())
     out = pd.concat(rows, ignore_index=True)
     out.insert(0, "param", path)
-    out.insert(0, "config", config.name)
+    out.insert(0, "config", config_name)
     return out
+
+
+def sweep_replications(config_name: str, path: str, runs: dict[Any, Replications]) -> pd.DataFrame:
+    """Every replication of a sweep, one row per (value, seed)."""
+    parts = []
+    for value, r in runs.items():
+        part = r.metrics.reset_index()
+        part.insert(0, "value", value)
+        parts.append(part)
+    out = pd.concat(parts, ignore_index=True)
+    out.insert(0, "param", path)
+    out.insert(0, "config", config_name)
+    return out
+
+
+def sweep(config: Config, path: str, values: Sequence[Any], reps: int, jobs: int = 1) -> pd.DataFrame:
+    """Sweep and summarize: one row per (value, metric) with the mean and 95 % CI."""
+    return sweep_summary(config.name, path, sweep_runs(config, path, values, reps, jobs))
 
 
 # Sensitivity presets from PLAN.md §7 (+ the gap between the two flights).
@@ -246,12 +266,24 @@ SWEEP_PRESETS: dict[str, list[tuple[Path, str, list]]] = {
 }
 
 
-def run_preset(name: str, reps: int, jobs: int = 1) -> pd.DataFrame:
+def run_preset(name: str, reps: int, jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Run a preset. Returns (summary: one row per config/value/metric,
+    replications: one row per config/value/seed)."""
     if name not in SWEEP_PRESETS:
         raise KeyError(f"unknown preset {name!r}; choose from {', '.join(SWEEP_PRESETS)}")
-    parts = []
+    summaries, raws = [], []
     for path, param, values in SWEEP_PRESETS[name]:
-        part = sweep(load_config(path), param, values, reps, jobs)
-        part.insert(0, "preset", name)
-        parts.append(part)
-    return pd.concat(parts, ignore_index=True)
+        cfg = load_config(path)
+        runs = sweep_runs(cfg, param, values, reps, jobs)
+        summaries.append(sweep_summary(cfg.name, param, runs))
+        raws.append(sweep_replications(cfg.name, param, runs))
+    summary, raw = pd.concat(summaries, ignore_index=True), pd.concat(raws, ignore_index=True)
+    summary.insert(0, "preset", name)
+    raw.insert(0, "preset", name)
+    return summary, raw
+
+
+def replications_from_frame(name: str, frame: pd.DataFrame) -> Replications:
+    """Rebuild a Replications object (metrics only) from saved CSV rows indexed by seed."""
+    metrics = frame.set_index("seed")[[c for c in frame.columns if c in FLAT_METRICS]]
+    return Replications(name, None, metrics, np.array([]))

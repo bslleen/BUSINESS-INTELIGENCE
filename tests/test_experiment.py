@@ -163,17 +163,84 @@ def test_flight_gap_scenarios_use_3_minutes():
 # ------------------------------------------------------------------------ CLI --
 
 def test_compare_command(tmp_path, capsys):
-    code = main(["compare", "--scenarios", str(SCEN / "s3_priority_first.yaml"), str(SCEN / "s6_fast_passport.yaml"),
-                 "--baseline", str(BASELINE), "--reps", "2", "--jobs", "1",
-                 "--out", str(tmp_path / "out"), "--figures", str(tmp_path / "figs")])
+    scen = [SCEN / f for f in ("s3_priority_first.yaml", "s6_fast_passport.yaml",
+                               "s4_two_flights_same_belt.yaml", "s5_two_flights_two_belts.yaml")]
+    code = main(["compare", "--scenarios", *map(str, scen), "--baseline", str(BASELINE), "--reps", "2",
+                 "--jobs", "1", "--out", str(tmp_path / "out"), "--figures", str(tmp_path / "figs")])
     assert code == 0
     out = capsys.readouterr().out
-    assert "Paired difference vs baseline" in out and "Priority vs non-priority" in out
+    assert "Policy scenarios vs baseline" in out and "s5 - s4" in out and "Priority vs non-priority" in out
     summary = pd.read_csv(tmp_path / "out" / "summary.csv")
-    assert set(summary["scenario"]) == {"baseline", "s3_priority_first", "s6_fast_passport"}
-    for f in ("compare_means_ci.png", "compare_paired_diff.png", "compare_wait_boxplots.png", "priority_split.png"):
+    assert set(summary["scenario"]) == {"baseline", "s3_priority_first", "s6_fast_passport",
+                                        "s4_two_flights_same_belt", "s5_two_flights_two_belts"}
+    paired = pd.read_csv(tmp_path / "out" / "paired.csv")
+    assert set(paired["comparison"]) == {"s3 - s0", "s6 - s0", "s4 - s0", "s5 - s0", "s5 vs s4"}
+    assert set(paired.groupby("comparison")["group"].first().items()) == {
+        ("s3 - s0", "policy"), ("s6 - s0", "policy"), ("s4 - s0", "stress"), ("s5 - s0", "stress"),
+        ("s5 vs s4", "pair")}
+    for f in ("compare_means_policy.png", "compare_means_stress.png", "compare_paired_policy.png",
+              "compare_paired_stress.png", "compare_wait_boxplots.png", "priority_split.png"):
         assert (tmp_path / "figs" / f).stat().st_size > 0
     assert "| KPI" in (tmp_path / "out" / "comparison.md").read_text()
+
+
+def test_verdicts_only_for_policy_and_reference_pair():
+    from baggage.comparison import comparison_tables
+
+    names = ["s1_more_agents", "s4_two_flights_same_belt", "s5_two_flights_two_belts"]
+    results = {"baseline": replicate(load_config(BASELINE), 2)}
+    for n in names:
+        results[n] = replicate(load_config(SCEN / f"{n}.yaml"), 2)
+    t = comparison_tables(results)
+    verdict_marks = ("✓", "✗", "n.s.", "↑", "↓")
+    as_text = lambda df: " ".join(df.astype(str).to_numpy().ravel())
+    assert any(m in as_text(t["paired_policy"]) for m in verdict_marks)
+    assert any(m in as_text(t["paired_pair"]) for m in verdict_marks)
+    assert not any(m in as_text(t["paired_stress"]) for m in verdict_marks)
+    assert list(t["paired_pair"].index) == ["s5 vs s4"]
+    assert list(t["kpis_policy"].columns) == ["s0", "s1"]
+    assert list(t["kpis_stress"].columns) == ["s0", "s4", "s5"]
+
+
+def test_scenarios_declare_their_kind():
+    kinds = {p.stem: load_config(p).kind for p in SCEN.glob("*.yaml")}
+    assert kinds == {
+        "s1_more_agents": "policy", "s2_bigger_carts": "policy", "s3_priority_first": "policy",
+        "s6_fast_passport": "policy", "s4_two_flights_same_belt": "stress",
+        "s5_two_flights_two_belts": "stress", "s7_slow_passport": "stress", "s8_congested_passport": "stress",
+    }
+    assert load_config(BASELINE).kind is None
+
+
+def test_compare_rejects_scenario_without_kind(tmp_path):
+    from baggage.comparison import run_compare
+
+    f = tmp_path / "nokind.yaml"
+    f.write_text(f"extends: {BASELINE}\nramp:\n  agents: 4\n")
+    with pytest.raises(ValueError, match="kind"):
+        run_compare([f], reps=2, jobs=1, out_dir=tmp_path, fig_dir=None, baseline=BASELINE, log=lambda *_: None)
+
+
+def test_findings_are_generated_from_saved_results(tmp_path, monkeypatch):
+    """Small end-to-end run: compare + shortened sweeps -> findings.md with the 5 sections."""
+    import baggage.experiment as ex
+    from baggage.comparison import run_compare, run_sweeps
+    from baggage.findings import write_findings
+
+    for name in ("agents", "cart_capacity", "booths", "flight_gap"):
+        monkeypatch.setitem(ex.SWEEP_PRESETS, name, [(p, param, values[:2] if name != "flight_gap" else [0, 15])
+                                                     for p, param, values in ex.SWEEP_PRESETS[name]])
+    scen = [SCEN / f"{n}.yaml" for n in ("s1_more_agents", "s2_bigger_carts", "s3_priority_first",
+                                         "s6_fast_passport", "s4_two_flights_same_belt", "s5_two_flights_two_belts")]
+    quiet = lambda *_: None
+    run_compare(scen, reps=3, jobs=1, out_dir=tmp_path / "compare", fig_dir=None, baseline=BASELINE, log=quiet)
+    run_sweeps(["agents", "cart_capacity", "booths", "flight_gap"], reps=3, jobs=1,
+               out_dir=tmp_path / "sweeps", fig_dir=None, log=quiet)
+    text = write_findings(tmp_path / "compare", tmp_path / "sweeps", tmp_path / "findings.md").read_text()
+    for heading in ("### 1. Ramp agents", "### 2. Priority", "### 3. Carts", "### 4. The passport paradox",
+                    "### 5. When does a second carousel pay off?"):
+        assert heading in text
+    assert "95 % CI" in text and "-0.00" not in text
 
 
 def test_sweep_command_custom(tmp_path, capsys):

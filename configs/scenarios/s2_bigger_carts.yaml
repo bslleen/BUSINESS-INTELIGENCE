@@ -1,5 +1,6 @@
 extends: ../baseline.yaml
 name: s2_bigger_carts
+kind: policy          # an operational lever: compared with the baseline, with a verdict
 description: "Cart capacity 40 -> 60 and carts 3 -> 4. Question: is transport the bottleneck?"
 carts:
   count: 4

@@ -1,5 +1,6 @@
 extends: ../baseline.yaml
 name: s1_more_agents
+kind: policy          # an operational lever: compared with the baseline, with a verdict
 description: "Ramp agents 3 -> 5. Question: does adding staff help?"
 ramp:
   agents: 5

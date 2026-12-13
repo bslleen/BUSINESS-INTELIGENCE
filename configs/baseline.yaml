@@ -11,6 +11,8 @@
 
 name: baseline
 description: Reference case - one A320 (160 pax) on carousel 1
+# kind: policy | stress   -> set in SCENARIO files only (policy = an operational lever,
+#                            compared with ✓/✗ verdicts; stress = more demand or worse conditions)
 seed: 1                 # base seed; replication r uses seed + r (common random numbers)
 lang: fr                # UI language for viz and dashboard: fr | en
 

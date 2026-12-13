@@ -26,8 +26,10 @@ pip install -e ".[dev]"          # engine + tests
 baggage run                                      # baseline, seed from the config -> outputs/
 baggage run --config configs/scenarios/s6_fast_passport.yaml --seed 3
 baggage run --format json                        # JSON trace instead of Parquet
-baggage compare --reps 30                        # baseline + all scenarios, 30 replications each (~15 s)
-baggage sweep --preset all --reps 30             # every sensitivity sweep (~45 s)
+baggage compare                                  # baseline + all scenarios, 40 replications each (~15 s)
+baggage sweep                                    # every sensitivity sweep, 40 replications (~1 min)
+baggage findings                                 # outputs/compare/findings.md: the 5 main conclusions
+baggage validate                                 # M/M/c vs Erlang C, Little's law, face validity (~7 s)
 baggage sweep --preset flight_gap                # just one preset
 baggage sweep --param ramp.agents --values 2 4 8 # a custom sweep
 baggage --help                                   # list all commands
@@ -65,8 +67,8 @@ pytest                                           # run the tests
 | 1 | Config (pydantic + YAML + scenario merge), distributions, RNG streams | ✅ done |
 | 2 | Core SimPy model + trace | ✅ done |
 | 3 | KPIs and experiments | ✅ done |
-| 4 | Validation (Erlang C, Little's law) | ⏳ next |
-| 4b | Formal models (FSM, Petri, Markov) and RNG tests | — |
+| 4 | Validation (Erlang C, Little's law) | ✅ done |
+| 4b | Formal models (FSM, Petri, Markov) and RNG tests | ⏳ next |
 | 5–7 | Pygame visualization, split-screen, video | — |
 | 8 | Streamlit dashboard | — |
 | 9 | Report and final package | — |
@@ -148,3 +150,38 @@ phase adds them.
   with 2 loaders checked by hand (60 s real time vs 85 s summed), utilization
   by hand, > 5 / > 10 min thresholds, priority split, per-bag grab luck
   identical across all 8 scenarios.
+
+**After Phase 3** (results presentation):
+
+- Default replications raised to **40** (`baggage compare`, `baggage sweep`).
+- Each scenario file has `kind: policy | stress`. Tables and figures are
+  split: policy scenarios vs baseline with ✓/✗ verdicts, stress scenarios vs
+  baseline without verdicts, plus **s5 vs s4** (same demand, one vs two
+  carousels) with verdicts. Figures: `compare_means_policy`,
+  `compare_means_stress`, `compare_paired_policy` (incl. s5 vs s4),
+  `compare_paired_stress`.
+- `baggage findings` (`src/baggage/findings.py`) writes
+  `outputs/compare/findings.md` from the saved replications: agents,
+  priority trade-off, carts, passport paradox, second-carousel rule.
+  A significant change under 15 s is flagged as negligible.
+- Sweeps also save every replication (`outputs/sweeps/sweep_<preset>_replications.csv`).
+
+**Phase 4 added** (method in PLAN.md §8):
+
+- `src/baggage/theory.py`: M/M/c formulas (Erlang B by stable recursion,
+  Erlang C, ρ, P0, Lq, Wq, W, L) and the stationary distribution π_k.
+- `src/baggage/validation.py`: the passport-only M/M/c sub-model (same SimPy
+  resource and samplers as the main model; R independent replications,
+  warm-up deletion), Little's-law check on the main model's traces, face
+  validity of first/last bag.
+- CLI: `baggage validate` → `outputs/validation/` (`validation.md`, CSVs) and
+  `report/figures/validation_mmc.png`, `validation_little.png`.
+- Result: Erlang C is inside the simulation's 95 % CI in 15/15 checks
+  (ρ = 0.5, 0.7, 0.9 × Wq, W, Lq, L, P(wait)); Little's law holds to
+  ~5e-16 relative error in every replication; baseline first/last bag are
+  within the reference targets in 100 % of replications.
+- KPI code: time averages are no longer rounded internally (only in the KPI
+  JSON), which the exact Little's-law check needs.
+- Tests: `tests/test_validation.py` (Erlang B/C by hand, a textbook M/M/3
+  example, M/M/1 closed forms, π_k consistency, unstable queues, sub-model
+  vs theory, exact Little's law on traces, CLI).

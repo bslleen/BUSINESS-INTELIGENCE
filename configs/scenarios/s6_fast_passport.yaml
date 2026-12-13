@@ -1,5 +1,6 @@
 extends: ../baseline.yaml
 name: s6_fast_passport
+kind: policy          # an operational lever: compared with the baseline, with a verdict
 description: "Passport booths 6 -> 8. Question: faster passport -> does carousel wait rise?"
 passport:
   booths: 8

@@ -217,6 +217,10 @@ class Config(_Strict):
 
     name: str = "baseline"
     description: str = ""
+    # Scenario files only: 'policy' = an operational change the airport can make,
+    # compared with the baseline with a better/worse verdict; 'stress' = a change
+    # of demand or conditions (no verdict). The baseline leaves it empty.
+    kind: Literal["policy", "stress"] | None = None
     seed: int = Field(1, ge=0)
     lang: Literal["fr", "en"] = "fr"
     sim: SimSettings = SimSettings()

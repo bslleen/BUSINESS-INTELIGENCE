@@ -1,5 +1,6 @@
 extends: ../baseline.yaml
 name: s7_slow_passport
+kind: stress          # more demand or worse conditions: no better/worse verdict
 description: "Passport booths 6 -> 2. Question: slower passport"
 passport:
   booths: 2

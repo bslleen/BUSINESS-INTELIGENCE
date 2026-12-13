@@ -1,5 +1,6 @@
 extends: ../baseline.yaml
 name: s8_congested_passport
+kind: stress          # more demand or worse conditions: no better/worse verdict
 description: "Original Phase 2 passport settings (4 booths, exp(75)). Question: what happens when passport is the bottleneck?"
 passport:
   booths: 4               # the pre-rebalance baseline value

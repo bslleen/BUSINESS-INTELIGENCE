@@ -1,5 +1,6 @@
 extends: ../baseline.yaml
 name: s5_two_flights_two_belts
+kind: stress          # more demand or worse conditions: no better/worse verdict
 description: "Same as s4, but the 2nd flight uses carousel 2. Question: value of carousel allocation"
 flights:
   - id: AH1001

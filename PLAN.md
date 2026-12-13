@@ -440,9 +440,11 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 ## 7. Experiments and statistics
 
 - **Terminating simulation:** one "flight bank" per run, ending when all passengers have exited. No warm-up needed.
-- **Replications:** R = 30 per scenario by default. Report mean ± 95% CI (t-distribution). Add a check for whether R is enough: compute the half-width relative to the mean, with a target under 5%, and suggest R if it isn't met.
+- **Replications:** R = 30 per scenario by default (*raised to R = 40 after Phase 3*, so that every scenario's mean carousel wait has a relative half-width under 5 %). Report mean ± 95% CI (t-distribution). Add a check for whether R is enough: compute the half-width relative to the mean, with a target under 5%, and suggest R if it isn't met.
 - **Common random numbers:** replication r uses the same seed across scenarios. Use separate RNG streams per process (arrivals, service, unloading…) so that changing one parameter doesn't shift the other streams. *Implemented:* replication r (r = 0 … R−1) uses seed = `config.seed` + r, so seeds 1…30 by default, in every scenario.
 - **Comparison:** paired differences vs baseline with a CI. A scenario counts as "significantly better" if the CI is entirely below 0.
+- **Policy vs stress (added after Phase 3).** Each scenario file has `kind: policy | stress`. *Policy* scenarios are levers the airport controls (s1, s2, s3, s6): compared with the baseline **with** a ✓/✗ verdict. *Stress* scenarios impose more demand or worse conditions (s4, s5, s7, s8): their difference from the baseline is shown with its CI but **without** a verdict, since being worse is the imposed effect, not a finding. One extra pair with the same demand gets a verdict: **s5 vs s4** (one vs two carousels).
+- **Findings.** `baggage findings` writes `outputs/compare/findings.md`: the five main conclusions, each with its paired differences and CIs, regenerated from the saved replications (no number typed by hand). A significant difference smaller than 15 s is reported but treated as practically negligible.
 - **Sensitivity analysis:** one-at-a-time sweeps (agents 2→6, cart capacity 20→60, booths 2→8, belt speed 0.3→0.6) with line plots of mean wait and CI bands. *Added in Phase 3:* the gap between the two flights (0, 3, 5, 10, 15 min) for the same-carousel (s4) and two-carousel (s5) setups.
 - **Bottleneck insight** to show in the report: speeding up passport control can increase carousel wait, because passengers arrive before their bags. The model should demonstrate this (scenarios s6 vs s7).
 
@@ -472,7 +474,12 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 - Deterministic mode (all distributions `const`): KPIs match hand-computed values
 - Same seed gives an identical trace (reproducibility)
 
-**Validation (`theory.py` + a notebook/script):**
+**Validation (`theory.py` + a notebook/script):** implemented in Phase 4 as `baggage validate` (`theory.py`, `validation.py`). Conventions:
+
+- The M/M/c sub-model uses the baseline passport (c = 6, mean service 45 s) at ρ = 0.5, 0.7, 0.9; R = 40 independent replications of 20 000 customers each, the first 2 000 deleted (warm-up, since the queue starts empty); 95 % t-intervals. Unlike the main model, this sub-model is a steady-state (non-terminating) simulation, which is why the Erlang C formulas apply to it and not directly to one flight bank.
+- Little's law is checked on traces of the main model (baseline, s4, s8, 40 replications) for the passport queue, the passport hall and the carousel area. Every passenger enters and leaves inside the window, so L = λW holds exactly on each run; this checks that the time-average counters (KPI code) agree with the individual times.
+- Face validity: first and last bag of the baseline vs the reference targets.
+
 
 - Passport control vs M/M/c: run a long passport-only sub-model with Poisson arrivals and exponential service, then compare average wait and queue length with the Erlang C formulas. They should agree within the CI.
 - Little's law on the passport queue and on the carousel waiting area: L = λW, checked against the trace.
