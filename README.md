@@ -23,6 +23,9 @@ pip install -e ".[dev]"          # engine + tests
 ## Usage
 
 ```bash
+baggage run                                      # baseline, seed from the config -> outputs/
+baggage run --config configs/scenarios/s6_fast_passport.yaml --seed 3
+baggage run --format json                        # JSON trace instead of Parquet
 baggage --help                                   # list all commands
 baggage config configs/baseline.yaml             # validate + print a config
 baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # scenario merged onto baseline
@@ -56,8 +59,8 @@ pytest                                           # run the tests
 |---|---|---|
 | 0 | Setup: package, CLI entry point, pytest | ✅ done |
 | 1 | Config (pydantic + YAML + scenario merge), distributions, RNG streams | ✅ done |
-| 2 | Core SimPy model + trace | ⏳ next |
-| 3 | KPIs and experiments | — |
+| 2 | Core SimPy model + trace | ✅ done |
+| 3 | KPIs and experiments | ⏳ next |
 | 4 | Validation (Erlang C, Little's law) | — |
 | 4b | Formal models (FSM, Petri, Markov) and RNG tests | — |
 | 5–7 | Pygame visualization, split-screen, video | — |
@@ -84,3 +87,28 @@ phase adds them.
 - Tests: `tests/test_distributions.py` (parsing, moments, KS tests of the
   samplers, truncation, streams), `tests/test_config.py` (loading, all
   scenarios, merge rules, invalid configs), `tests/test_cli.py`.
+
+**Phase 2 added** (conventions in PLAN.md §4.4.2 and §5):
+
+- `src/baggage/carousel.py`: analytic belt, `position()` and `next_pass_time()`.
+- `src/baggage/entities.py`: Flight, Passenger, Bag, Cart.
+- `src/baggage/model.py`: SimPy processes (deplaning, passport, ramp agents,
+  cart dispatcher, cart trips, belt loaders with blocking, bags on the belt,
+  grabs). Random streams have fixed names (`model.Streams`). Per-passenger and
+  per-bag values are drawn when the entity is created, for common random numbers.
+- `src/baggage/trace.py`: event recorder, Parquet/JSON save and load. The
+  metadata (config, layout, passengers, bags) is stored inside the file.
+- `src/baggage/kpis.py`: per-passenger and per-bag tables, and KPIs: waits,
+  first/last bag vs reference targets, utilizations, belt peak/average,
+  belt-full blocking, crowd, passport queue. Also the terminal summary.
+- Config: new `ramp.hold_order` option; `passengers.position_on_belt` also
+  accepts a distribution in metres; `bags_per_pax` is replaced whole when
+  merging a scenario.
+- CLI: `baggage run` writes `outputs/<scenario>_seed<N>.parquet` and
+  `outputs/<scenario>_seed<N>_kpis.json`, then prints a summary.
+- Tests: `tests/test_carousel.py` (pass times over several laps, float
+  rounding, a property check), `tests/test_model.py` (a fully deterministic
+  config checked by hand; a passenger before / after the bag; missed grabs;
+  belt-full blocking; timer and full-cart dispatch; priority first; passengers
+  with no bags; conservation, event order, capacity and correct owner on every
+  scenario; reproducibility; CRN; frozen stream names), `tests/test_trace.py`.

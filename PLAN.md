@@ -219,10 +219,21 @@ carousels:
 #### 4.4.1 Config conventions (decided in Phase 1)
 
 - **Distribution strings.** Supported forms: `const(x)`, `unif(a, b)`, `exp(mean)`, `tri(min, mode, max)`, `norm(mean, sd)`. Any of them can take optional keyword bounds `min=` / `max=` for truncation, e.g. `"norm(300, 90, min=60)"`. Truncation is done by rejection sampling (resample until the value is inside the bounds), which gives an exact truncated distribution. `exp` and `tri` are sampled by the inverse-transform method (course Ch. III, échantillonnage).
-- **Scenario inheritance.** A scenario file starts with `extends: ../baseline.yaml` (path relative to the scenario file), plus `name` and `description`. The loader deep-merges the scenario on top of its parent: mappings are merged key by key, while **lists replace the parent list entirely** (so a scenario that changes `flights` or `carousels` must list all of them).
+- **Scenario inheritance.** A scenario file starts with `extends: ../baseline.yaml` (path relative to the scenario file), plus `name` and `description`. The loader deep-merges the scenario on top of its parent: mappings are merged key by key, while **lists replace the parent list entirely** (so a scenario that changes `flights` or `carousels` must list all of them). A discrete distribution such as `bags_per_pax` (a mapping with integer keys) is also replaced whole.
 - **Strict keys.** Unknown keys are rejected (a typo such as `agnets: 5` is an error, not silently ignored).
 - **Extra top-level fields:** `name`, `description`, `lang` (`fr` | `en`, default `fr`) and `targets` (reference first-bag / last-bag times, §4.5).
 - **RNG streams.** `RandomStreams(seed)` gives one independent `numpy.random.Generator` per named stream (`"deplane"`, `"passport_service"`, …). Each stream's seed is derived from `(seed, name)` only, so adding a new stream never shifts the numbers of the others (needed for common random numbers, §7).
+
+#### 4.4.2 Model conventions (decided in Phase 2)
+
+- **Fixed stream names.** The names are constants in `model.Streams` (`pax.n_bags`, `passport.service`, `belt.grab`, …) and must never be renamed: a new name gives different numbers. Later phases add new names; they do not reuse old ones.
+- **Pre-drawn attributes (better CRN).** Every per-passenger value (bags, priority, walk times, passport service time, belt position) and every per-bag value (unload time, belt-loading time) is drawn when the entity is created, in id order, one stream per attribute. So passenger k gets the same values in every scenario, whatever order the events happen in. Only door-opening (per flight), cart trip times and grab outcomes are drawn while the simulation runs.
+- **Deplaning:** one door. Passenger number k (k = 0, 1, …) leaves the aircraft at on_blocks + (k+1)·60/`deplane_rate_per_min`. Priority passengers leave first.
+- **Ramp, per flight:** each flight has its own team of `ramp.agents` and its own `carts.count` carts, because each aircraft is on its own stand. Agents put unloaded bags next to the aircraft. One dispatcher fills the cart that is at the stand and sends it when the dispatch rule says so. If no cart is at the stand, bags wait on the ground. A cart is emptied into the hall as soon as it arrives, then returns empty.
+- **Shared resources:** passport booths are shared by all flights. Each carousel has its own `belt_loading.loaders`.
+- **Belt loading:** a loader takes the next bag in the hall (first in, first out) and handles it (`load_per_bag`). If the belt is full, the loader then waits for a free place (blocking). The bag goes on the belt at the loading point, x = 0.
+- **New config options:** `ramp.hold_order: random | passenger` (`passenger` is for deterministic tests) and `passengers.position_on_belt` accepts `uniform`, `near_entrance` (= `tri(0, 0, L/2)`, crowd near the start of the belt) or a distribution in metres (e.g. `const(30)`).
+- **Termination:** the run stops when the last passenger exits. `sim.horizon_min` is only a safety stop, and the trace metadata then says `completed: false`.
 
 ### 4.5 KPIs
 
@@ -325,11 +336,25 @@ One row per event (store as Parquet, with a JSON export for small runs):
 Events:
 
 - flight: `on_blocks`, `door_open`, `hold_empty`
-- bag: `unloaded`, `on_cart`, `cart_depart`, `arrive_hall`, `on_belt`, `picked`
+- bag: `unloaded`, `on_cart`, `cart_depart`, `arrive_hall`, `on_belt`, `missed`, `picked`
 - cart: `depart_to_hall`, `arrive_hall`, `unloaded`, `depart_to_apron`, `arrive_apron`
 - pax: `deplaned`, `arrive_passport_queue`, `start_passport`, `end_passport`, `arrive_carousel`, `exit`
+- loader: `block_start`, `block_end` (belt full, the loader is waiting; added in Phase 2)
 
-A trace header (metadata JSON) stores the config, the seed, and layout hints (carousel lengths and speeds), so the visualizer needs nothing else.
+`ref` and `x` by event (fixed in Phase 2):
+
+| event | ref | x |
+|---|---|---|
+| bag `unloaded` | agent id | unload duration (s) |
+| bag `on_cart`, `cart_depart` | cart id | |
+| bag `arrive_hall`, `on_belt` | carousel id | `on_belt`: loading duration (s); the bag is at position 0 |
+| bag `missed`, `picked` | owner pax id | owner's belt position (m) |
+| pax `start_passport`, `end_passport` | booth id | |
+| pax `arrive_carousel` | carousel id | belt position (m) |
+| cart `*` | carousel id | `depart_to_hall`: number of bags |
+| loader `block_*` | carousel id | |
+
+A trace header (metadata JSON) stores the config, the seed, and layout hints (carousel lengths and speeds), so the visualizer needs nothing else. It also lists every passenger (flight, n_bags, priority, belt position) and every bag (owner, flight, priority). In Parquet it is stored in the file's schema metadata, so one file is enough.
 
 ## 6. Visualization spec (the "wow" part)
 

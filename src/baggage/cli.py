@@ -7,7 +7,9 @@ the full plan) but print which phase will add them.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 import numpy as np
 import yaml
@@ -18,7 +20,6 @@ from .distributions import DistributionError, RandomStreams, parse_distribution
 
 # Commands not implemented yet -> (phase, one-line help)
 PLANNED = {
-    "run": ("2", "run one simulation -> trace + KPIs"),
     "compare": ("3", "compare scenarios over R replications"),
     "viz": ("5", "animated replay of a trace (pygame)"),
     "video": ("7", "export an MP4 of a trace"),
@@ -39,6 +40,29 @@ def cmd_config(args: argparse.Namespace) -> int:
           f"{len(config.carousels)} carousel(s)")
     print(yaml.safe_dump(config.to_dict(), sort_keys=False, allow_unicode=True), end="")
     return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """One replication: write the trace and the KPI JSON, print a summary."""
+    from .kpis import compute_kpis, format_summary
+    from .model import simulate
+
+    config = load_config(args.config)
+    seed = config.seed if args.seed is None else args.seed
+    trace = simulate(config, seed=seed)
+    kpis = compute_kpis(trace)
+
+    out = Path(args.out)
+    stem = f"{config.name}_seed{seed}"
+    trace_path = trace.save(out / f"{stem}.{args.format}")
+    kpi_path = out / f"{stem}_kpis.json"
+    kpi_path.write_text(json.dumps(kpis, indent=2), encoding="utf-8")
+
+    print(format_summary(kpis))
+    print()
+    print(f"trace : {trace_path}  ({len(trace.events)} events)")
+    print(f"KPIs  : {kpi_path}")
+    return 0 if trace.completed else 3
 
 
 def cmd_sample(args: argparse.Namespace) -> int:
@@ -86,6 +110,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("config", help="validate a config/scenario file and print the merged result")
     p.add_argument("path", help="YAML file, e.g. configs/scenarios/s1_more_agents.yaml")
     p.set_defaults(func=cmd_config)
+
+    p = sub.add_parser("run", help="run one simulation -> trace + KPI JSON + summary")
+    p.add_argument("--config", default="configs/baseline.yaml", help="YAML config (default: configs/baseline.yaml)")
+    p.add_argument("--seed", type=int, default=None, help="seed (default: the config's seed)")
+    p.add_argument("--out", default="outputs", help="output folder (default: outputs/)")
+    p.add_argument("--format", choices=["parquet", "json"], default="parquet", help="trace format")
+    p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("sample", help="draw from a distribution string, e.g. \"tri(3,4,6)\"")
     p.add_argument("spec", help='distribution, e.g. "norm(300, 90, min=60)"')

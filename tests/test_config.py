@@ -129,6 +129,17 @@ def test_deep_merge_rules():
     assert base["nested"] == {"x": 1, "y": 2}           # inputs untouched
 
 
+def test_deep_merge_replaces_discrete_distribution_whole():
+    base = {"passengers": {"bags_per_pax": {0: 0.25, 1: 0.55, 2: 0.20}, "priority_share": 0.1}}
+    merged = deep_merge(base, {"passengers": {"bags_per_pax": {1: 1.0}}})
+    assert merged["passengers"] == {"bags_per_pax": {1: 1.0}, "priority_share": 0.1}
+
+
+def test_scenario_can_change_bags_per_pax(tmp_path):
+    cfg = load_config(scenario(tmp_path, "passengers:\n  bags_per_pax: {1: 1.0}\n"))
+    assert cfg.passengers.bags_per_pax.as_dict() == {1: 1.0}
+
+
 def test_deep_merge_replaces_non_dict_with_dict():
     assert deep_merge({"k": 1}, {"k": {"a": 1}}) == {"k": {"a": 1}}
 

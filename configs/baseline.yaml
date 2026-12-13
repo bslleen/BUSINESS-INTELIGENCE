@@ -32,7 +32,7 @@ passengers:
   walk_to_passport: "norm(300, 90, min=60)"   # [ASSUMPTION] remote stand / long pier; at least 60 s
   walk_to_carousel: "tri(60, 90, 150)"        # [ASSUMPTION] passport hall -> baggage hall
   grab_probability: 0.85                      # [ASSUMPTION] chance of grabbing own bag when it passes
-  position_on_belt: uniform                   # uniform | near_entrance
+  position_on_belt: uniform                   # uniform | near_entrance (= tri(0, 0, L/2)) | distribution in metres, e.g. "const(30)"
 
 passport:
   booths: 4                                   # [ASSUMPTION] open booths for this arrival
@@ -43,6 +43,7 @@ ramp:
   agents: 3                                   # [TYPICAL] narrow-body bulk-hold team
   unload_per_bag: "tri(5, 8, 14)"             # [ASSUMPTION] seconds per bag per agent
   priority_first: false                       # true = priority bags unloaded first
+  hold_order: random                          # random | passenger (bags in passenger order; for deterministic tests)
 
 carts:
   count: 3                                    # [ASSUMPTION] tractor + cart sets on the stand

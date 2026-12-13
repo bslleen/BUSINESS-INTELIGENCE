@@ -70,6 +70,20 @@ def _validate_duration(value: Any) -> Distribution:
     return dist
 
 
+BELT_POSITION_KEYWORDS = ("uniform", "near_entrance")
+
+
+def _validate_belt_position(value: Any) -> str | Distribution:
+    """'uniform', 'near_entrance', or a distribution in metres (e.g. 'const(30)')."""
+    if isinstance(value, Distribution) or value in BELT_POSITION_KEYWORDS:
+        return value
+    if isinstance(value, str) and "(" in value:
+        return parse_distribution(value)
+    raise DistributionError(
+        f"{value!r}: use 'uniform', 'near_entrance' or a distribution in metres such as 'const(30)'"
+    )
+
+
 def _validate_discrete(value: Any) -> DiscreteDistribution:
     if isinstance(value, DiscreteDistribution):
         return value
@@ -90,6 +104,13 @@ Discrete = Annotated[
     DiscreteDistribution,
     PlainValidator(_validate_discrete),
     PlainSerializer(lambda d: d.as_dict(), return_type=dict),
+]
+
+# Where a passenger stands along the belt.
+BeltPosition = Annotated[
+    Any,
+    PlainValidator(_validate_belt_position),
+    PlainSerializer(lambda v: v.spec if isinstance(v, Distribution) else v, return_type=str),
 ]
 
 Probability = Annotated[float, Field(ge=0.0, le=1.0)]
@@ -126,7 +147,7 @@ class PassengerConfig(_Strict):
     walk_to_passport: Duration
     walk_to_carousel: Duration
     grab_probability: float = Field(gt=0.0, le=1.0)
-    position_on_belt: Literal["uniform", "near_entrance"] = "uniform"
+    position_on_belt: BeltPosition = "uniform"
 
 
 class PassportConfig(_Strict):
@@ -139,6 +160,7 @@ class RampConfig(_Strict):
     agents: int = Field(ge=1)
     unload_per_bag: Duration
     priority_first: bool = False
+    hold_order: Literal["random", "passenger"] = "random"
 
 
 class CartConfig(_Strict):
@@ -240,15 +262,23 @@ class Config(_Strict):
 # Loading and merging
 # --------------------------------------------------------------------------- #
 
+def _is_discrete_distribution(value: Any) -> bool:
+    """A mapping with integer keys, like bags_per_pax: {0: 0.25, 1: 0.55}."""
+    return isinstance(value, dict) and bool(value) and all(isinstance(k, int) for k in value)
+
+
 def deep_merge(base: dict, override: dict) -> dict:
     """Return ``base`` updated by ``override`` (neither input is modified).
 
     Mappings are merged recursively; any other value, including lists,
-    replaces the base value.
+    replaces the base value. A discrete distribution (mapping with integer
+    keys) is a single value and is replaced whole, never merged: merging
+    {1: 1.0} into {0: 0.25, 1: 0.55, 2: 0.20} would break the probabilities.
     """
     result = copy.deepcopy(base)
     for key, value in override.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
+        if (isinstance(value, dict) and isinstance(result.get(key), dict)
+                and not _is_discrete_distribution(value)):
             result[key] = deep_merge(result[key], value)
         else:
             result[key] = copy.deepcopy(value)
