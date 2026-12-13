@@ -38,7 +38,7 @@ pytest                                           # run the tests
 
 - `configs/baseline.yaml` is the reference case (s0). Every parameter has a
   comment giving its source (`[TYPICAL]` or `[ASSUMPTION]`).
-- `configs/scenarios/s1…s7` only list what changes, and start with
+- `configs/scenarios/s1…s8` only list what changes, and start with
   `extends: ../baseline.yaml`. Mappings are merged key by key; **lists
   (flights, carousels) replace the baseline list entirely**.
 - Distributions are strings: `const(x)`, `unif(a,b)`, `exp(mean)`,

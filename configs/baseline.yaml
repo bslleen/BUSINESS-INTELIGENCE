@@ -35,8 +35,11 @@ passengers:
   position_on_belt: uniform                   # uniform | near_entrance (= tri(0, 0, L/2)) | distribution in metres, e.g. "const(30)"
 
 passport:
-  booths: 4                                   # [ASSUMPTION] open booths for this arrival
-  service: "exp(75)"                          # [ASSUMPTION] mean 75 s; exponential => M/M/c model
+  # Rebalanced after Phase 2: with 4 booths x exp(75) the passport hall needed ~50 min
+  # of work for 160 pax and dominated every wait (now scenario s8_congested_passport).
+  # 6 x exp(45): ~20 min of work, so bags and passengers reach the carousel at similar times.
+  booths: 6                                   # [ASSUMPTION] open booths for this arrival
+  service: "exp(45)"                          # [ASSUMPTION] mean 45 s (e-gates + manual mix); exponential => M/M/c model
 
 ramp:
   door_open_delay: "tri(120, 180, 300)"       # [TYPICAL] hold door opened 2-5 min after on-blocks

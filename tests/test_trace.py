@@ -37,7 +37,7 @@ def test_metadata_is_enough_for_the_visualizer(trace):
     assert {"length_m", "speed_mps", "capacity_bags", "lap_time_s"} <= set(carousel)
     assert {"id", "flight", "n_bags", "priority", "belt_position_m"} <= set(meta["passengers"][0])
     assert {"id", "owner", "flight", "priority"} <= set(meta["bags"][0])
-    assert meta["config"]["passport"]["service"] == "exp(75)"
+    assert meta["config"]["passport"]["service"] == "exp(45)"
 
 
 def test_unknown_format(trace, tmp_path):

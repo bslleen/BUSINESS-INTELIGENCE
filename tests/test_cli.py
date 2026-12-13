@@ -27,7 +27,7 @@ def test_config_command(capsys):
     assert main(["config", str(ROOT / "configs" / "scenarios" / "s1_more_agents.yaml")]) == 0
     out = capsys.readouterr().out
     assert "agents: 5" in out
-    assert "exp(75)" in out
+    assert "exp(45)" in out
 
 
 def test_config_command_reports_errors(tmp_path, capsys):

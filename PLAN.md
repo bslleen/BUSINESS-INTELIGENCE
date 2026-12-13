@@ -81,7 +81,8 @@ baggage-sim/
 │       ├── s4_two_flights_same_belt.yaml
 │       ├── s5_two_flights_two_belts.yaml
 │       ├── s6_fast_passport.yaml
-│       └── s7_slow_passport.yaml
+│       ├── s7_slow_passport.yaml
+│       └── s8_congested_passport.yaml
 ├── src/baggage/
 │   ├── __init__.py
 │   ├── config.py          # pydantic models + YAML loader + scenario merge (override baseline)
@@ -193,8 +194,8 @@ passengers:
   grab_probability: 0.85
   position_on_belt: uniform                    # or 'near_entrance'
 passport:
-  booths: 4
-  service: "exp(75)"                          # s, mean
+  booths: 6                                   # rebalanced after Phase 2 (was 4, now s8)
+  service: "exp(45)"                          # s, mean (was exp(75), now s8)
 ramp:
   door_open_delay: "tri(120, 180, 300)"       # s after on-blocks
   agents: 3
@@ -448,8 +449,11 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 | s3 | priority_first: true | Effect on priority vs others |
 | s4 | 2nd flight (B738, 180 pax) 10 min later, same carousel | Congestion, mixed bags |
 | s5 | same as s4, but on carousel 2 | Value of carousel allocation |
-| s6 | passport booths 4 → 8 | Faster passport: does carousel wait rise? |
-| s7 | passport booths 4 → 2 | Slower passport |
+| s6 | passport booths 6 → 8 | Faster passport: does carousel wait rise? |
+| s7 | passport booths 6 → 2 | Slower passport |
+| s8 | passport 6 booths × exp(45) → 4 booths × exp(75) (the pre-rebalance baseline) | What happens when passport is the bottleneck? |
+
+*Baseline rebalanced after Phase 2:* with 4 booths and exp(75) service, passport control needed about 50 min of work for 160 passengers and dominated every wait. The baseline now uses 6 booths and exp(45). The old values are kept as s8.
 
 ## 8. Verification and validation
 

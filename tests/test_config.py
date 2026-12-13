@@ -33,7 +33,7 @@ def test_baseline_loads_with_expected_values():
     assert [f.id for f in cfg.flights] == ["AH1001"]
     assert cfg.flights[0].n_pax == 160
     assert cfg.passengers.bags_per_pax.mean == pytest.approx(0.95)
-    assert cfg.passport.booths == 4
+    assert cfg.passport.booths == 6
     assert cfg.ramp.agents == 3
     assert cfg.carts.capacity == 40
     assert cfg.carousel(1).lap_time_s == pytest.approx(70 / 0.45)
@@ -45,13 +45,13 @@ def test_distributions_are_parsed_objects():
     d = cfg.passengers.walk_to_passport
     assert isinstance(d, Distribution)
     assert d.kind == "norm" and d.lower == 60
-    assert cfg.passport.service.mean == 75
+    assert cfg.passport.service.mean == 45
 
 
 def test_to_dict_round_trips():
     cfg = load_config(BASELINE)
     data = cfg.to_dict()
-    assert data["passport"]["service"] == "exp(75)"
+    assert data["passport"]["service"] == "exp(45)"
     assert data["passengers"]["bags_per_pax"] == {0: 0.25, 1: 0.55, 2: 0.20}
     assert Config.model_validate(data) == cfg
 
@@ -60,13 +60,13 @@ def test_overrides_argument():
     cfg = load_config(BASELINE, overrides={"seed": 42, "passport": {"booths": 6}})
     assert cfg.seed == 42
     assert cfg.passport.booths == 6
-    assert cfg.passport.service.spec == "exp(75)"   # sibling key kept
+    assert cfg.passport.service.spec == "exp(45)"   # sibling key kept
 
 
 # --------------------------------------------------------------- scenarios --
 
 def test_all_scenarios_load():
-    assert len(SCENARIOS) == 7
+    assert len(SCENARIOS) == 8
     for path in SCENARIOS:
         cfg = load_config(path)
         assert cfg.name == path.stem
@@ -82,6 +82,7 @@ def test_all_scenarios_load():
         ("s5_two_flights_two_belts", lambda c: [f.carousel for f in c.flights] == [1, 2] and len(c.carousels) == 2),
         ("s6_fast_passport", lambda c: c.passport.booths == 8),
         ("s7_slow_passport", lambda c: c.passport.booths == 2),
+        ("s8_congested_passport", lambda c: (c.passport.booths, c.passport.service.spec) == (4, "exp(75)")),
     ],
 )
 def test_scenario_changes(file, check):
