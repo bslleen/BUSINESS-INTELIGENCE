@@ -9,7 +9,7 @@ flights:
     carousel: 1
   - id: AH2002
     aircraft: B738
-    on_blocks_min: 10
+    on_blocks_min: 3       # 3 min after AH1001 (sweep over the gap: baggage sweep --preset flight_gap)
     n_pax: 180
     carousel: 2
 carousels:

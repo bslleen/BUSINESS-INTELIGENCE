@@ -26,6 +26,10 @@ pip install -e ".[dev]"          # engine + tests
 baggage run                                      # baseline, seed from the config -> outputs/
 baggage run --config configs/scenarios/s6_fast_passport.yaml --seed 3
 baggage run --format json                        # JSON trace instead of Parquet
+baggage compare --reps 30                        # baseline + all scenarios, 30 replications each (~15 s)
+baggage sweep --preset all --reps 30             # every sensitivity sweep (~45 s)
+baggage sweep --preset flight_gap                # just one preset
+baggage sweep --param ramp.agents --values 2 4 8 # a custom sweep
 baggage --help                                   # list all commands
 baggage config configs/baseline.yaml             # validate + print a config
 baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # scenario merged onto baseline
@@ -60,8 +64,8 @@ pytest                                           # run the tests
 | 0 | Setup: package, CLI entry point, pytest | ✅ done |
 | 1 | Config (pydantic + YAML + scenario merge), distributions, RNG streams | ✅ done |
 | 2 | Core SimPy model + trace | ✅ done |
-| 3 | KPIs and experiments | ⏳ next |
-| 4 | Validation (Erlang C, Little's law) | — |
+| 3 | KPIs and experiments | ✅ done |
+| 4 | Validation (Erlang C, Little's law) | ⏳ next |
 | 4b | Formal models (FSM, Petri, Markov) and RNG tests | — |
 | 5–7 | Pygame visualization, split-screen, video | — |
 | 8 | Streamlit dashboard | — |
@@ -112,3 +116,35 @@ phase adds them.
   belt-full blocking; timer and full-cart dispatch; priority first; passengers
   with no bags; conservation, event order, capacity and correct owner on every
   scenario; reproducibility; CRN; frozen stream names), `tests/test_trace.py`.
+
+**Phase 3 added** (definitions in PLAN.md §4.4.2, §4.5 and §7):
+
+- `src/baggage/experiment.py`: replications (replication r uses seed
+  `config.seed + r` in every scenario: common random numbers), Student-t 95 %
+  CIs, the "is R enough?" check (relative half-width ≤ 5 %, R needed),
+  paired differences vs baseline with a better / worse / n.s. verdict,
+  one-at-a-time sweeps with presets (`agents`, `cart_capacity`, `booths`,
+  `belt_speed`, `flight_gap`). Optional parallel runs (`--jobs`); the results
+  do not depend on it.
+- `src/baggage/comparison.py`: the tables, CSV files and figures behind
+  `baggage compare` and `baggage sweep`.
+- `src/baggage/figures.py`: report figures (labels follow `lang`, default
+  French): `compare_means_ci`, `compare_paired_diff`, `compare_wait_boxplots`,
+  `priority_split`, `sweep_<preset>`, all in `report/figures/`.
+- KPI changes: belt-full blocking is now real time (the sum over loaders is
+  kept as `loader_blocked_min`); utilization of every resource uses one
+  common window (first on-blocks → last exit), with busy time and the
+  utilization over each resource's own active period alongside; "> 5 min"
+  replaces "> 20 min"; every passenger KPI is also split into priority and
+  non-priority passengers.
+- Model: each bag has its own grab sequence (`substream("belt.grab", k)`), so
+  bag k's luck is the same in every scenario.
+- Scenarios: in s4 and s5 the second flight lands 3 min after the first (was 10).
+- Outputs: `outputs/compare/` (`replications.csv`, `summary.csv`,
+  `paired_vs_baseline.csv`, `comparison.md`) and `outputs/sweeps/sweep_*.csv`.
+- Tests: `tests/test_experiment.py` (t-interval checked by hand, R needed,
+  verdicts, pairing by seed, parameter paths, reproducibility with and without
+  parallel runs, zero difference under CRN, CLI). New model tests: blocking
+  with 2 loaders checked by hand (60 s real time vs 85 s summed), utilization
+  by hand, > 5 / > 10 min thresholds, priority split, per-bag grab luck
+  identical across all 8 scenarios.

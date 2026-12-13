@@ -54,7 +54,7 @@ class Streams:
     CART_TO_HALL = "carts.to_hall"
     CART_RETURN = "carts.return"
     BELT_LOAD = "belt.load"
-    GRAB = "belt.grab"
+    GRAB = "belt.grab"          # used through substream(GRAB, bag.index): one sequence per bag
 
     @classmethod
     def all(cls) -> list[str]:
@@ -106,6 +106,7 @@ def build_flights(cfg: Config, streams: RandomStreams) -> list[Flight]:
                 bag_counter += 1
                 pax.bags.append(Bag(
                     id=f"B{bag_counter:05d}",
+                    index=bag_counter,
                     owner=pax,
                     flight_id=fcfg.id,
                     priority=pax.priority,
@@ -350,7 +351,9 @@ class BaggageModel:
         if not owner.arrived_at_carousel.triggered:
             yield owner.arrived_at_carousel     # bag circulates, owner absent
 
-        grab_rng = self.streams[Streams.GRAB]
+        # Each bag has its own sequence of grab draws ("luck"): bag k gets the
+        # same sequence in every scenario, whatever order the passes happen in.
+        grab_rng = self.streams.substream(Streams.GRAB, bag.index)
         p_grab = self.cfg.passengers.grab_probability
         for tp in belt.pass_times(t0, owner.belt_position, env.now, cfg.speed_mps, cfg.length_m):
             yield env.timeout(max(0.0, tp - env.now))

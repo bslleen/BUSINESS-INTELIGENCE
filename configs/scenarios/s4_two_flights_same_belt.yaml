@@ -1,6 +1,6 @@
 extends: ../baseline.yaml
 name: s4_two_flights_same_belt
-description: "2nd flight (B738, 180 pax) 10 min later on the SAME carousel. Question: congestion, mixed bags"
+description: "2nd flight (B738, 180 pax) 3 min later on the SAME carousel. Question: congestion, mixed bags"
 # Lists replace the parent list, so both flights are listed here.
 flights:
   - id: AH1001
@@ -10,6 +10,6 @@ flights:
     carousel: 1
   - id: AH2002
     aircraft: B738
-    on_blocks_min: 10
+    on_blocks_min: 3       # 3 min after AH1001 (sweep over the gap: baggage sweep --preset flight_gap)
     n_pax: 180            # [TYPICAL] B737-800 ~ 189 seats
     carousel: 1

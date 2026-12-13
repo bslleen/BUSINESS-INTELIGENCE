@@ -49,7 +49,8 @@ def test_kpis_are_json_serializable(trace):
     k = compute_kpis(trace)
     json.dumps(k)
     assert k["passengers"]["exited"] == k["passengers"]["n"] == 160
-    assert 0 < k["resources"]["booths_utilization"] <= 1
+    for r in k["resources"].values():
+        assert 0 < r["utilization"] <= r["active_utilization"] <= 1
 
 
 def test_run_command_writes_trace_and_kpis(tmp_path, capsys):

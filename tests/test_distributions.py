@@ -195,6 +195,23 @@ def test_same_name_returns_same_generator():
     assert s.names() == ["x"]
 
 
+def test_substreams_depend_only_on_seed_name_and_index():
+    a = RandomStreams(5)
+    _ = a["belt.grab"].random(100)                 # using the parent stream changes nothing
+    _ = a.substream("belt.grab", 7).random(50)     # nor does using another index
+    x = a.substream("belt.grab", 3).random(5)
+    y = RandomStreams(5).substream("belt.grab", 3).random(5)
+    assert np.array_equal(x, y)
+    assert not np.array_equal(x, RandomStreams(5).substream("belt.grab", 4).random(5))
+    assert not np.array_equal(x, RandomStreams(6).substream("belt.grab", 3).random(5))
+    assert not np.array_equal(x, RandomStreams(5).substream("other", 3).random(5))
+
+
+def test_substream_rejects_bad_index():
+    with pytest.raises(ValueError):
+        RandomStreams(1).substream("x", -1)
+
+
 @pytest.mark.parametrize("bad", [-1, 1.5, "1"])
 def test_streams_reject_bad_seed(bad):
     with pytest.raises(ValueError):

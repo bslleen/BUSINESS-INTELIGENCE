@@ -86,7 +86,7 @@ def t1(trace, entity, id, event):
 
 
 class FixedGrabs(RandomStreams):
-    """Random streams whose grab stream returns a fixed list of U(0,1) values."""
+    """Random streams where bag k's grab draws are a fixed list of U(0,1) values."""
 
     class _Seq:
         def __init__(self, values):
@@ -95,12 +95,14 @@ class FixedGrabs(RandomStreams):
         def random(self):
             return self.values.pop(0)
 
-    def __init__(self, seed, grab_values):
+    def __init__(self, seed, grabs_by_bag: dict[int, list[float]]):
         super().__init__(seed)
-        self._grab = self._Seq(grab_values)
+        self._grabs = grabs_by_bag
 
-    def __getitem__(self, name):
-        return self._grab if name == Streams.GRAB else super().__getitem__(name)
+    def substream(self, name, index):
+        if name == Streams.GRAB:
+            return self._Seq(self._grabs[index])
+        return super().substream(name, index)
 
 
 # ------------------------------------------------- deterministic timeline --
@@ -167,12 +169,20 @@ def test_deterministic_kpis_by_hand():
     assert k["passport"]["avg_queue_length"] == pytest.approx(0.9)
     assert k["passport"]["max_queue_length"] == 1
 
-    # every resource is busy the whole time it is in use in this tiny case
+    # Common window: on-blocks 0 -> last exit 220 s, one server of each kind.
+    # Each resource is busy all through its own active period in this tiny case.
     r = k["resources"]
-    assert r["agents_utilization"] == 1.0      # 20 s busy / (80 - 60) s
-    assert r["booths_utilization"] == 1.0      # 20 s busy / (121 - 101) s
-    assert r["loaders_utilization"] == 1.0     # 10 s busy / (190 - 180) s
-    assert r["carts_utilization"] == 1.0       # away 80..220 (end of run), window 80..220
+    expected = {          # busy seconds, own active period
+        "agents": (20, 80 - 60),      # unloading 60..80
+        "carts": (140, 220 - 80),     # away from the stand 80..220 (still driving back at the end)
+        "loaders": (10, 190 - 180),   # handling bags 180..190
+        "booths": (20, 121 - 101),    # serving 101..121
+    }
+    for name, (busy, active) in expected.items():
+        assert r[name]["servers"] == 1
+        assert r[name]["busy_min"] == pytest.approx(busy / 60, abs=1e-4), name
+        assert r[name]["utilization"] == pytest.approx(busy / 220, abs=1e-4), name
+        assert r[name]["active_utilization"] == pytest.approx(busy / active, abs=1e-4), name
 
 
 # ---------------------------------------------------- passenger vs bag order --
@@ -208,10 +218,10 @@ def test_passenger_arrives_before_bag():
 # --------------------------------------------------------------- missed grab --
 
 def test_missed_grab_makes_another_lap():
-    """grab_probability 0.5 and a fixed grab sequence: 0.9 (B00001 at 215: miss),
-    0.1 (B00002 at 220: grab), 0.1 (B00001 one lap later, 315: grab)."""
+    """grab_probability 0.5. B00001's draws: 0.9 (at 215: miss), 0.1 (one lap
+    later, 315: grab). B00002's draws: 0.1 (at 220: grab)."""
     cfg = det_config(passengers={"grab_probability": 0.5})
-    tr = simulate(cfg, streams=FixedGrabs(cfg.seed, [0.9, 0.1, 0.1]))
+    tr = simulate(cfg, streams=FixedGrabs(cfg.seed, {1: [0.9, 0.1], 2: [0.1]}))
 
     assert times(tr, "bag", "B00001", "missed") == [215]
     assert t1(tr, "bag", "B00001", "picked") == 315
@@ -226,8 +236,8 @@ def test_missed_grab_makes_another_lap():
 
 def test_several_misses_in_a_row():
     cfg = det_config(passengers={"grab_probability": 0.5})
-    # B00001 misses at 215; B00002 misses at 220; B00001 misses at 315; B00002 grabs at 320; B00001 grabs at 415
-    tr = simulate(cfg, streams=FixedGrabs(cfg.seed, [0.9, 0.9, 0.9, 0.1, 0.1]))
+    # B00001 misses at 215 and 315, grabs at 415; B00002 misses at 220, grabs at 320
+    tr = simulate(cfg, streams=FixedGrabs(cfg.seed, {1: [0.9, 0.9, 0.1], 2: [0.9, 0.1]}))
     assert times(tr, "bag", "B00001", "missed") == [215, 315]
     assert t1(tr, "bag", "B00001", "picked") == 415
     assert t1(tr, "bag", "B00002", "picked") == 320
@@ -247,7 +257,67 @@ def test_belt_full_blocks_the_loader():
 
     k = compute_kpis(tr)
     assert k["carousels"]["1"]["belt_full_blocking_min"] == pytest.approx(25 / 60, abs=1e-4)
+    assert k["carousels"]["1"]["loader_blocked_min"] == pytest.approx(25 / 60, abs=1e-4)
     assert k["carousels"]["1"]["peak_bags_on_belt"] == 1
+
+
+def test_blocking_is_real_time_not_summed_over_loaders():
+    """3 passengers, 1 bag each, 2 loaders, belt capacity 1.
+
+    Passport (1 booth, 10 s): P1 101..111, P2 111..121, P3 121..131 -> carousel at 161, 171, 181.
+    Bags unloaded 70, 80, 90; the cart leaves at 90 with all 3 and reaches the hall at 190.
+    L1 takes B1, L2 takes B2 (both 190..195). At 195 L1 puts B1 on the belt; L2 finds
+    the belt full: blocked from 195. L1 handles B3 195..200: blocked from 200.
+    B1 picked 225 -> L2 (first in line) puts B2 on at 225; B2 picked 255 -> L1 puts
+    B3 on at 255; B3 picked 285.
+    Blocked: L2 195..225, L1 200..255 -> real time 195..255 = 60 s; summed 30 + 55 = 85 s.
+    """
+    tr = simulate(det_config(
+        flights=[{"id": "F1", "aircraft": "A320", "on_blocks_min": 0, "n_pax": 3, "carousel": 1}],
+        belt_loading={"loaders": 2},
+        carousels=[{"id": 1, "length_m": 100, "speed_mps": 1.0, "capacity_bags": 1}],
+    ))
+    assert times(tr, "loader", "L1-2", "block_start") == [195]
+    assert times(tr, "loader", "L1-2", "block_end") == [225]
+    assert times(tr, "loader", "L1-1", "block_start") == [200]
+    assert times(tr, "loader", "L1-1", "block_end") == [255]
+    assert [t1(tr, "bag", b, "picked") for b in ("B00001", "B00002", "B00003")] == [225, 255, 285]
+
+    c = compute_kpis(tr)["carousels"]["1"]
+    assert c["belt_full_blocking_min"] == pytest.approx(60 / 60, abs=1e-4)
+    assert c["loader_blocked_min"] == pytest.approx(85 / 60, abs=1e-4)
+
+
+def test_union_length():
+    from baggage.kpis import union_length
+
+    assert union_length([]) == 0
+    assert union_length([(0, 10)]) == 10
+    assert union_length([(5, 15), (0, 10), (20, 25)]) == 20
+    assert union_length([(0, 10), (2, 3), (10, 12)]) == 12      # nested and touching
+
+
+def test_wait_thresholds_5_and_10_min():
+    """B00001 misses 3 times (215, 315, 415), picked at 515: P0001 waits 515 - 161 = 354 s.
+    P0002 waits 49 s. So 50 % wait more than 5 min, 0 % more than 10 min."""
+    cfg = det_config(passengers={"grab_probability": 0.5})
+    tr = simulate(cfg, streams=FixedGrabs(cfg.seed, {1: [0.9, 0.9, 0.9, 0.1], 2: [0.1]}))
+    p = compute_kpis(tr)["passengers"]
+    assert p["pct_wait_over_5_min"] == 50.0
+    assert p["pct_wait_over_10_min"] == 0.0
+    assert "pct_wait_over_20_min" not in p
+
+
+def test_priority_split():
+    k = compute_kpis(simulate(load_config(BASELINE), seed=3))
+    groups = k["passengers"]["by_priority"]
+    assert groups["priority"]["n"] + groups["non_priority"]["n"] == k["passengers"]["n"]
+    assert groups["priority"]["n"] > 0
+    assert groups["priority"]["n_with_bags"] + groups["non_priority"]["n_with_bags"] == k["passengers"]["n_with_bags"]
+
+    none = compute_kpis(simulate(det_config()))["passengers"]["by_priority"]   # priority_share 0
+    assert none["priority"]["n"] == 0 and none["priority"]["carousel_wait_mean_min"] is None
+    assert none["non_priority"]["carousel_wait_mean_min"] == pytest.approx(51.5 / 60, abs=1e-4)
 
 
 def test_tiny_belt_with_random_baseline_never_overflows():
@@ -440,6 +510,37 @@ def test_common_random_numbers_across_scenarios():
     # the passenger side before the carousel does not depend on ramp staff
     cols = ["deplaned", "start_passport", "end_passport", "arrive_carousel"]
     pd.testing.assert_frame_equal(passenger_table(base)[cols], passenger_table(s1)[cols])
+
+
+def test_grab_luck_of_each_bag_is_the_same_in_every_scenario():
+    """Bag k has its own grab sequence, so the number of misses before it is
+    picked (its 'luck') is the same whatever the staffing, passport capacity,
+    carts or second flight, even though passes happen at different times."""
+    def misses(path):
+        tr = simulate(load_config(path), seed=6)
+        bags = [b["id"] for b in tr.meta["bags"] if b["flight"] == "AH1001"]
+        counts = tr.of("bag", "missed").groupby("id").size()
+        return counts.reindex(bags, fill_value=0)
+
+    base = misses(BASELINE)
+    assert base.sum() > 0                        # the test is not vacuous
+    scen = ROOT / "configs" / "scenarios"
+    for name in ["s1_more_agents", "s2_bigger_carts", "s3_priority_first", "s4_two_flights_same_belt",
+                 "s5_two_flights_two_belts", "s6_fast_passport", "s7_slow_passport", "s8_congested_passport"]:
+        other = misses(scen / f"{name}.yaml")
+        pd.testing.assert_series_equal(base, other, check_names=False, obj=name)
+
+
+def test_grab_draws_follow_the_bag_not_the_event_order():
+    """With per-bag sequences, the same seed gives bag k the same draws even if
+    the passes happen in a different order (here: passport order reversed by
+    making the passport much slower)."""
+    fast = simulate(det_config(passengers={"grab_probability": 0.5}), seed=9)
+    slow = simulate(det_config(passengers={"grab_probability": 0.5}, passport={"service": "const(400)"}), seed=9)
+    for tr in (fast, slow):
+        assert tr.completed
+    count = lambda tr, b: len(times(tr, "bag", b, "missed"))
+    assert [count(fast, b) for b in ("B00001", "B00002")] == [count(slow, b) for b in ("B00001", "B00002")]
 
 
 def test_stream_names_are_fixed():

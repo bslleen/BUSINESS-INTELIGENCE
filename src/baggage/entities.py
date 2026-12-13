@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 @dataclass
 class Bag:
     id: str
+    index: int              # 1, 2, 3, ... in creation order (selects the bag's own grab sequence)
     owner: "Passenger"
     flight_id: str
     priority: bool

@@ -311,5 +311,17 @@ class RandomStreams:
             self._streams[name] = np.random.Generator(np.random.PCG64(seq))
         return self._streams[name]
 
+    def substream(self, name: str, index: int) -> np.random.Generator:
+        """A generator of its own for entity number ``index`` of a named stream.
+
+        Its numbers depend only on ``(seed, name, index)``: bag k gets the same
+        sequence in every scenario, whatever happens to the other bags. The
+        named stream ``self[name]`` itself is not consumed.
+        """
+        if not isinstance(index, int) or index < 0:
+            raise ValueError(f"index must be a non-negative integer, got {index!r}")
+        seq = np.random.SeedSequence(entropy=self.seed, spawn_key=(self._key(name), index))
+        return np.random.Generator(np.random.PCG64(seq))
+
     def names(self) -> list[str]:
         return sorted(self._streams)

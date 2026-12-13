@@ -228,7 +228,8 @@ carousels:
 #### 4.4.2 Model conventions (decided in Phase 2)
 
 - **Fixed stream names.** The names are constants in `model.Streams` (`pax.n_bags`, `passport.service`, `belt.grab`, …) and must never be renamed: a new name gives different numbers. Later phases add new names; they do not reuse old ones.
-- **Pre-drawn attributes (better CRN).** Every per-passenger value (bags, priority, walk times, passport service time, belt position) and every per-bag value (unload time, belt-loading time) is drawn when the entity is created, in id order, one stream per attribute. So passenger k gets the same values in every scenario, whatever order the events happen in. Only door-opening (per flight), cart trip times and grab outcomes are drawn while the simulation runs.
+- **Pre-drawn attributes (better CRN).** Every per-passenger value (bags, priority, walk times, passport service time, belt position) and every per-bag value (unload time, belt-loading time) is drawn when the entity is created, in id order, one stream per attribute. So passenger k gets the same values in every scenario, whatever order the events happen in. Only door-opening (per flight) and cart trip times are drawn while the simulation runs.
+- **Per-bag grab luck (Phase 3).** Bag k (k = 1, 2, …) has its own grab sequence, `streams.substream("belt.grab", k)`, which depends only on (seed, "belt.grab", k). So the number of misses before bag k is picked is the same in every scenario, whatever the order of the passes. The name `belt.grab` is unchanged.
 - **Deplaning:** one door. Passenger number k (k = 0, 1, …) leaves the aircraft at on_blocks + (k+1)·60/`deplane_rate_per_min`. Priority passengers leave first.
 - **Ramp, per flight:** each flight has its own team of `ramp.agents` and its own `carts.count` carts, because each aircraft is on its own stand. Agents put unloaded bags next to the aircraft. One dispatcher fills the cart that is at the stand and sends it when the dispatch rule says so. If no cart is at the stand, bags wait on the ground. A cart is emptied into the hall as soon as it arrives, then returns empty.
 - **Shared resources:** passport booths are shared by all flights. Each carousel has its own `belt_loading.loaders`.
@@ -247,7 +248,7 @@ Per passenger:
 Per flight:
 
 - First-bag time and last-bag time (from on-blocks). Compare with typical service targets: first bag ≈ 15 min, last bag ≈ 25–30 min for a narrow-body. Keep these targets in the config and call them "reference targets", not official standards.
-- % of passengers waiting > 10 min / > 20 min
+- % of passengers waiting > 5 min / > 10 min (changed in Phase 3: > 20 min was almost always 0)
 
 System:
 
@@ -255,6 +256,12 @@ System:
 - Peak and average bags on the belt; belt-full blocking time
 - Peak crowd around each carousel (passengers waiting at once)
 - Passport queue: average length, average wait
+- Every passenger KPI also split into priority / non-priority passengers
+
+**Definitions fixed in Phase 3** (see `kpis.py`):
+
+- **Belt-full blocking** = real time during which the belt is full and at least one loader is waiting (the union of the loaders' blocked intervals). The sum over loaders is kept as a separate value, `loader_blocked_min`.
+- **Utilization** = busy time / (servers × common window). The common window is the same for every resource: first on-blocks → last passenger exit. **Active utilization** = busy time / each resource's own active period: agents from door open to hold empty; carts from first departure to last return (or end of run); loaders from first bag in the hall to last bag on the belt; booths from first passenger in the queue to last end of service. Busy time (server-minutes) is reported too. Busy means: agents unloading, carts away from the stand, loaders handling a bag (not while blocked), booths serving.
 
 ### 4.6 Classification of the system (course Ch. I)
 
@@ -434,9 +441,9 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 
 - **Terminating simulation:** one "flight bank" per run, ending when all passengers have exited. No warm-up needed.
 - **Replications:** R = 30 per scenario by default. Report mean ± 95% CI (t-distribution). Add a check for whether R is enough: compute the half-width relative to the mean, with a target under 5%, and suggest R if it isn't met.
-- **Common random numbers:** replication r uses the same seed across scenarios. Use separate RNG streams per process (arrivals, service, unloading…) so that changing one parameter doesn't shift the other streams.
+- **Common random numbers:** replication r uses the same seed across scenarios. Use separate RNG streams per process (arrivals, service, unloading…) so that changing one parameter doesn't shift the other streams. *Implemented:* replication r (r = 0 … R−1) uses seed = `config.seed` + r, so seeds 1…30 by default, in every scenario.
 - **Comparison:** paired differences vs baseline with a CI. A scenario counts as "significantly better" if the CI is entirely below 0.
-- **Sensitivity analysis:** one-at-a-time sweeps (agents 2→6, cart capacity 20→60, booths 2→8, belt speed 0.3→0.6) with line plots of mean wait and CI bands.
+- **Sensitivity analysis:** one-at-a-time sweeps (agents 2→6, cart capacity 20→60, booths 2→8, belt speed 0.3→0.6) with line plots of mean wait and CI bands. *Added in Phase 3:* the gap between the two flights (0, 3, 5, 10, 15 min) for the same-carousel (s4) and two-carousel (s5) setups.
 - **Bottleneck insight** to show in the report: speeding up passport control can increase carousel wait, because passengers arrive before their bags. The model should demonstrate this (scenarios s6 vs s7).
 
 ### Scenarios
@@ -447,7 +454,7 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 | s1 | ramp agents 3 → 5 | Does adding staff help? |
 | s2 | cart capacity 40 → 60, carts 3 → 4 | Is transport the bottleneck? |
 | s3 | priority_first: true | Effect on priority vs others |
-| s4 | 2nd flight (B738, 180 pax) 10 min later, same carousel | Congestion, mixed bags |
+| s4 | 2nd flight (B738, 180 pax) 3 min later, same carousel (was 10 min before Phase 3) | Congestion, mixed bags |
 | s5 | same as s4, but on carousel 2 | Value of carousel allocation |
 | s6 | passport booths 6 → 8 | Faster passport: does carousel wait rise? |
 | s7 | passport booths 6 → 2 | Slower passport |

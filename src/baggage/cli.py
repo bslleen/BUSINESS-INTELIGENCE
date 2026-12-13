@@ -20,7 +20,6 @@ from .distributions import DistributionError, RandomStreams, parse_distribution
 
 # Commands not implemented yet -> (phase, one-line help)
 PLANNED = {
-    "compare": ("3", "compare scenarios over R replications"),
     "viz": ("5", "animated replay of a trace (pygame)"),
     "video": ("7", "export an MP4 of a trace"),
     "formal": ("4b", "FSM, Petri net and Markov diagrams + checks"),
@@ -63,6 +62,49 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"trace : {trace_path}  ({len(trace.events)} events)")
     print(f"KPIs  : {kpi_path}")
     return 0 if trace.completed else 3
+
+
+def _print_table(title: str, df) -> None:
+    import pandas as pd
+
+    print(f"\n{title}")
+    with pd.option_context("display.width", 250, "display.max_columns", None, "display.max_colwidth", 60):
+        print(df.to_string())
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    """R replications per scenario (CRN), CIs, paired differences, figures."""
+    from .comparison import run_compare
+
+    tables = run_compare(args.scenarios, args.reps, args.jobs, Path(args.out),
+                         None if args.no_figures else Path(args.figures), baseline=Path(args.baseline))
+    _print_table("KPIs: mean ± half-width of the 95 % CI", tables["main"])
+    _print_table("Paired difference vs baseline, same seeds (95 % CI)", tables["paired"])
+    _print_table("Priority vs non-priority passengers", tables["priority"])
+    _print_table("Are the replications enough? (target: relative half-width <= 5 %)", tables["reps"])
+    print("\nfiles:\n  " + "\n  ".join(str(f) for f in tables["files"]))
+    return 0
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """One-at-a-time sensitivity sweeps (presets from PLAN.md §7, or a custom one)."""
+    from .comparison import run_custom_sweep, run_sweeps, sweep_table
+    from .experiment import SWEEP_PRESETS
+
+    out, figs = Path(args.out), None if args.no_figures else Path(args.figures)
+    if args.param:
+        if not args.values:
+            print("error: --param needs --values", file=sys.stderr)
+            return 1
+        values = [yaml.safe_load(v) for v in args.values]       # "3" -> 3, "0.4" -> 0.4
+        df = run_custom_sweep(Path(args.config), args.param, values, args.reps, args.jobs, out, figs)
+        _print_table(f"Sweep {args.param} ({args.reps} replications, 95 % CI)", sweep_table(df))
+        return 0
+    presets = list(SWEEP_PRESETS) if args.preset == "all" else [args.preset]
+    for name, df in run_sweeps(presets, args.reps, args.jobs, out, figs).items():
+        _print_table(f"Sweep '{name}' ({args.reps} replications, 95 % CI)", sweep_table(df))
+    print(f"\nCSV in {out}/" + (f", figures in {figs}/" if figs else ""))
+    return 0
 
 
 def cmd_sample(args: argparse.Namespace) -> int:
@@ -117,6 +159,31 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="outputs", help="output folder (default: outputs/)")
     p.add_argument("--format", choices=["parquet", "json"], default="parquet", help="trace format")
     p.set_defaults(func=cmd_run)
+
+    from .experiment import SWEEP_PRESETS, default_jobs
+
+    p = sub.add_parser("compare", help="compare scenarios over R replications (CRN, CIs, paired diffs, figures)")
+    p.add_argument("--scenarios", nargs="+", default=sorted(str(f) for f in Path("configs/scenarios").glob("*.yaml")),
+                   help="scenario files (default: configs/scenarios/*.yaml); the baseline is always included")
+    p.add_argument("--baseline", default="configs/baseline.yaml")
+    p.add_argument("--reps", type=int, default=30, help="replications per scenario (default 30)")
+    p.add_argument("--jobs", type=int, default=default_jobs(), help="parallel processes (results do not depend on it)")
+    p.add_argument("--out", default="outputs/compare", help="CSV / markdown output folder")
+    p.add_argument("--figures", default="report/figures", help="figure folder")
+    p.add_argument("--no-figures", action="store_true")
+    p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("sweep", help="sensitivity sweeps (presets: " + ", ".join(SWEEP_PRESETS) + ", all)")
+    p.add_argument("--preset", choices=[*SWEEP_PRESETS, "all"], default="all")
+    p.add_argument("--config", default="configs/baseline.yaml", help="config for a custom sweep (--param)")
+    p.add_argument("--param", help="custom parameter path, e.g. ramp.agents or carousels[*].speed_mps")
+    p.add_argument("--values", nargs="+", help="values for --param")
+    p.add_argument("--reps", type=int, default=30)
+    p.add_argument("--jobs", type=int, default=default_jobs())
+    p.add_argument("--out", default="outputs/sweeps")
+    p.add_argument("--figures", default="report/figures")
+    p.add_argument("--no-figures", action="store_true")
+    p.set_defaults(func=cmd_sweep)
 
     p = sub.add_parser("sample", help="draw from a distribution string, e.g. \"tri(3,4,6)\"")
     p.add_argument("spec", help='distribution, e.g. "norm(300, 90, min=60)"')
