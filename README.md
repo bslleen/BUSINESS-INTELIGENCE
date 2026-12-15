@@ -40,7 +40,7 @@ pip install -e ".[all]"          # engine, animation, dashboard, report, tests
 ## Run
 
 ```bash
-baggage all                                      # everything below: tables, figures, 3 videos, report (TIME)
+baggage all                                      # everything below: tables, figures, 3 videos, report (about 3 min)
 baggage all --skip-videos                        # the same without the videos (about 1.5 min)
 pytest                                           # the tests
 streamlit run dashboard/streamlit_app.py         # dashboard, http://localhost:8501
