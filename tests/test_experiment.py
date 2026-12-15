@@ -232,14 +232,15 @@ def test_findings_are_generated_from_saved_results(tmp_path, monkeypatch):
         monkeypatch.setitem(ex.SWEEP_PRESETS, name, [(p, param, values[:2] if name != "flight_gap" else [0, 15])
                                                      for p, param, values in ex.SWEEP_PRESETS[name]])
     scen = [SCEN / f"{n}.yaml" for n in ("s1_more_agents", "s2_bigger_carts", "s3_priority_first",
-                                         "s6_fast_passport", "s4_two_flights_same_belt", "s5_two_flights_two_belts")]
+                                         "s6_fast_passport", "s4_two_flights_same_belt", "s5_two_flights_two_belts",
+                                         "s9_three_loaders")]
     quiet = lambda *_: None
     run_compare(scen, reps=3, jobs=1, out_dir=tmp_path / "compare", fig_dir=None, baseline=BASELINE, log=quiet)
     run_sweeps(["agents", "cart_capacity", "booths", "flight_gap"], reps=3, jobs=1,
                out_dir=tmp_path / "sweeps", fig_dir=None, log=quiet)
     text = write_findings(tmp_path / "compare", tmp_path / "sweeps", tmp_path / "findings.md").read_text()
     for heading in ("### 1. Ramp agents", "### 2. Priority", "### 3. Carts", "### 4. The passport paradox",
-                    "### 5. When does a second carousel pay off?"):
+                    "### 5. When does a second carousel pay off?", "### 6. The bottleneck is aircraft unloading"):
         assert heading in text
     assert "95 % CI" in text and "-0.00" not in text
 

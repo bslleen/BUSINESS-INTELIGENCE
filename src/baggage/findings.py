@@ -1,4 +1,4 @@
-"""The five main conclusions, each with its exact numbers and 95 % CIs.
+"""The six main conclusions, each with its exact numbers and 95 % CIs.
 
 Everything is recomputed from the saved results of ``baggage compare``
 (outputs/compare/replications.csv) and ``baggage sweep``
@@ -58,6 +58,9 @@ def diff_text(d: pd.DataFrame, m: str, unit: str = " min") -> str:
     r = d.loc[m]
     if r["diff_sd"] == 0:
         return f"**{_num(r['diff_mean'], unit)}** (identical in every replication)"
+    if unit == " min" and abs(r["diff_mean"]) < 0.05:          # tiny: show seconds, not "+0.00 min"
+        sec = lambda v: f"{round(v * 60, 2) + 0.0:+.2f} s"
+        return f"**{sec(r['diff_mean'])}** (95 % CI {sec(r['diff_ci_low'])} to {sec(r['diff_ci_high'])})"
     return f"**{_num(r['diff_mean'], unit)}** (95 % CI {_num(r['diff_ci_low'], unit)} to {_num(r['diff_ci_high'], unit)})"
 
 
@@ -101,7 +104,7 @@ def marginal_table(runs: dict[tuple[str, float], Replications], cfg: str, metric
 
 
 # --------------------------------------------------------------------------- #
-# The five findings
+# The six findings
 # --------------------------------------------------------------------------- #
 
 def _agents(c: dict, sweeps: dict) -> str:
@@ -260,10 +263,50 @@ def _second_carousel(c: dict, sweeps: dict) -> str:
     ])
 
 
+def _bottleneck(c: dict) -> str:
+    base = c["baseline"]
+    d1 = paired_difference(c["s1_more_agents"], base)
+    d9 = paired_difference(c["s9_three_loaders"], base)
+    d19 = paired_difference(c["s1_more_agents"], c["s9_three_loaders"])
+    m = "carousel_wait_mean"
+    util = lambda r, k: summarize(r, [k])
+    pct = lambda r, k: f"{util(r, k).loc[k, 'mean']:.1f} % ± {util(r, k).loc[k, 'half_width']:.1f}"
+
+    def effect(d, metric):
+        if relevant(d, metric):
+            return diff_text(d, metric)
+        tag = "not significant" if not significant(d, metric) else f"significant, but {BELOW}"
+        return f"{diff_text(d, metric)} ({tag})"
+
+    rows = ["| | s0 (3 agents, 2 loaders) | s1 (5 agents) | s9 (3 loaders) |", "|:--|--:|--:|--:|"]
+    for key, label in (("active_util_agents", "Ramp agents busy (own active period)"),
+                       ("active_util_loaders", "Belt loaders busy (own active period)")):
+        rows.append(f"| {label} | {pct(base, key)} | {pct(c['s1_more_agents'], key)} | "
+                    f"{pct(c['s9_three_loaders'], key)} |")
+    return "\n".join([
+        "### 6. The bottleneck is aircraft unloading, not belt loading (s1 vs s9)\n",
+        "Both scenarios add staff to the bag side, at two different points of the chain: two more ramp agents "
+        "at the aircraft (s1, 3 → 5) or one more loader at the belt (s9, 2 → 3).\n",
+        f"- More ramp agents (s1): carousel wait {effect(d1, m)}, last bag {effect(d1, 'last_bag')}.",
+        f"- One more loader (s9): carousel wait {effect(d9, m)}, first bag {effect(d9, 'first_bag')}, "
+        f"last bag {effect(d9, 'last_bag')}.",
+        f"- Head to head (s1 − s9, same seeds): carousel wait {diff_text(d19, m)}.\n",
+        "**Why: who waits for whom.** The belt loaders are idle a large part of the time they are needed "
+        "(table below): they are waiting for carts to bring bags. A loader that waits for bags cannot speed "
+        "anything up, so a third one only adds idle time. The ramp agents never wait: from door opening to an "
+        "empty hold they unload continuously (their utilization over that period is close to 100 % by "
+        "construction, so it shows that unloading never waits for anything, not how much more staff would "
+        "help). Every bag waits for the agents first, which is why adding agents (s1) shortens the wait and "
+        "adding loaders (s9) does not, noticeably. The returns of extra agents shrink quickly, though: see the "
+        "agents sweep in conclusion 1 (below 15 s per agent from the 5th).\n",
+        "\n".join(rows),
+    ])
+
+
 def write_findings(compare_dir: Path, sweeps_dir: Path, out: Path) -> Path:
     c = load_compare(compare_dir)
     needed = ["baseline", "s1_more_agents", "s2_bigger_carts", "s3_priority_first", "s6_fast_passport",
-              "s4_two_flights_same_belt", "s5_two_flights_two_belts"]
+              "s4_two_flights_same_belt", "s5_two_flights_two_belts", "s9_three_loaders"]
     missing = [n for n in needed if n not in c]
     if missing:
         raise ValueError(f"{compare_dir}/replications.csv lacks: {', '.join(missing)}")
@@ -287,6 +330,7 @@ def write_findings(compare_dir: Path, sweeps_dir: Path, out: Path) -> Path:
         _carts(c, sweeps),
         _passport(c, sweeps),
         _second_carousel(c, sweeps),
+        _bottleneck(c),
     ]) + "\n"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")

@@ -16,3 +16,7 @@ outputs/*
 .DS_Store
 .vscode/
 .idea/
+
+# Scratch notebooks
+Untitled*.ipynb
+.ipynb_checkpoints/
