@@ -469,6 +469,13 @@ Top-down, left to right, following the flow:
 
 Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with optional title card and end card showing the KPIs. Use it in the presentation.
 
+### 6.7b Implementation notes (Phase 7)
+
+- The split screen and the videos use their own 1920 × 1080 layout (`viz/projector.py`) with no text under 24 px. Each half shows passport control and the baggage hall.
+- Live carousel wait = wait accumulated so far / number of passengers with bags. It ends at the KPI. The mean over passengers already at the belt was rejected: people who have just arrived lower it, so the scenario that brings them sooner (s6) looked better at the peak.
+- Colours of the difference B − A: green = lower, red = higher; neutral for bags on the belt and for waits less than 15 s apart.
+- The replay shows one run (seed 1); the end card gives the 40-replication means and CIs and says so. Its numbers must appear in `findings.md`, otherwise the export stops.
+
 ## 7. Experiments and statistics
 
 - **Terminating simulation:** one "flight bank" per run, ending when all passengers have exited. No warm-up needed.
@@ -476,7 +483,7 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 - **Common random numbers:** replication r uses the same seed across scenarios. Use separate RNG streams per process (arrivals, service, unloading…) so that changing one parameter doesn't shift the other streams. *Implemented:* replication r (r = 0 … R−1) uses seed = `config.seed` + r, so seeds 1…30 by default, in every scenario.
 - **Comparison:** paired differences vs baseline with a CI. A scenario counts as "significantly better" if the CI is entirely below 0.
 - **Policy vs stress (added after Phase 3).** Each scenario file has `kind: policy | stress`. *Policy* scenarios are levers the airport controls (s1, s2, s3, s6): compared with the baseline **with** a ✓/✗ verdict. *Stress* scenarios impose more demand or worse conditions (s4, s5, s7, s8): their difference from the baseline is shown with its CI but **without** a verdict, since being worse is the imposed effect, not a finding. One extra pair with the same demand gets a verdict: **s5 vs s4** (one vs two carousels).
-- **Findings.** `baggage findings` writes `outputs/compare/findings.md`: the five main conclusions, each with its paired differences and CIs, regenerated from the saved replications (no number typed by hand).
+- **Findings.** `baggage findings` writes `outputs/compare/findings.md`: the six main conclusions, each with its paired differences and CIs, regenerated from the saved replications (no number typed by hand).
 - **Decision rule: statistical and practical significance.** A difference is a finding only if it is (1) *statistically significant*: the 95 % CI of the paired difference lies entirely on one side of 0; and (2) *practically significant*: for a waiting time, |difference| ≥ **15 s**, the smallest change a passenger would notice. The threshold is part of the method, fixed before reading the results' wording. Both conditions are needed because 40 paired replications with common random numbers detect differences of about one second, which are real for the model but meaningless for passengers. Differences under 15 s are still shown, marked as below the threshold.
 - **Sensitivity analysis:** one-at-a-time sweeps (agents 2→6, cart capacity 20→60, booths 2→8, belt speed 0.3→0.6) with line plots of mean wait and CI bands. *Added in Phase 3:* the gap between the two flights (0, 3, 5, 6, 7, 8, 9, 10, 15 min; 6–9 added to locate the cut-off to the minute) for the same-carousel (s4) and two-carousel (s5) setups.
 - **Bottleneck insight** to show in the report: speeding up passport control can increase carousel wait, because passengers arrive before their bags. The model should demonstrate this (scenarios s6 vs s7).
@@ -599,7 +606,7 @@ Styling from §6.2, wait-time color gradient, HUD with mini-charts, click-to-hig
 
 **Phase 7: Split-screen and video export**
 `--compare` mode, headless MP4 export with title and end cards.
-*Done when:* `outputs/demo_compare.mp4` shows baseline vs s1 side by side.
+*Done when:* `outputs/videos/` holds `demo_baseline.mp4`, `compare_s4_s5.mp4` (decision rule) and `compare_s0_s6.mp4` (passport paradox), 60–90 s each. (Was: one video, baseline vs s1.)
 
 **Phase 8: Dashboard**
 All pages from §9.

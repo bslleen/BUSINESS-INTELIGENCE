@@ -104,15 +104,22 @@ def aa_polygon(surf, pts, color):
 
 
 class Renderer:
+    PAX_R = 4                  # radius of a passenger (px)
+    BAG_SIZE = (8, 6)
+    BOOTH = (44, 58, 88)
+
     def __init__(self, scene: Scene, size=(1600, 900)):
         self.scene = scene
         self.flight_hl: int | None = None
         self.selected: int | None = None
         self.heatmap = False
         self.L = labels(scene.lang)
-        self.fonts = Fonts()
+        self.fonts = self._make_fonts()
         self.size = size
         self.background = self._draw_background()
+
+    def _make_fonts(self) -> Fonts:
+        return Fonts()
 
     # ------------------------------------------------------------------ static
 
@@ -121,10 +128,64 @@ class Renderer:
         pygame.draw.rect(surf, PANEL, r, border_radius=12)
         pygame.draw.rect(surf, BORDER, r, width=1, border_radius=12)
         if title:
-            small_caps(surf, self.fonts, title, (r.x + 14, r.y + 10))
+            self._zone_title(surf, title, r)
+
+    # Text is drawn by the small methods below, so that the projector view
+    # (viz/projector.py) can replace it with fewer, larger labels.
+
+    def _zone_title(self, surf, title, r):
+        small_caps(surf, self.fonts, title, (r.x + 14, r.y + 10))
+
+    def _static_labels(self, surf):
+        L, lay, f = self.L, self.scene.layout, self.fonts
+        z = lay.zones
+        blit_text(surf, f, L["walkway"], (z["road"].x + 12, lay.walkway_y + 6), 11, MUTED)
+        for fl in self.scene.flights:
+            st = lay.stand[fl["id"]]
+            (cx, cy), s = st["center"], st["scale"]
+            blit_text(surf, f, L["stand"].format(flight=fl["id"]) + f" · {fl['aircraft']}",
+                      (cx, cy - 140 * s - 4), 12, MUTED, anchor="midbottom")
+        for k, (bx, by) in enumerate(lay.booth_desk):
+            blit_text(surf, f, f"{k + 1}", (bx + 4, by), 11, TITLE, anchor="center")
+        blit_text(surf, f, L["booth"] + "s", (lay.booth_desk[0][0] + 4, z["passport"].y + 30), 11, MUTED,
+                  anchor="center")
+        dx, dy = lay.dock
+        blit_text(surf, f, L["dock"], (dx - 8, dy + 30), 11, MUTED)
+        ex, ey = lay.exit_door
+        blit_text(surf, f, L["exit"], (ex - 12, ey - 30), 12, (134, 239, 172), anchor="bottomright")
+        for cid, st in lay.stadium.items():
+            blit_text(surf, f, L["belt"].format(n=cid), (st.cx, st.cy - 28), 15, TEXT, bold=True, anchor="center")
+
+    def _arrival_label(self, surf, fl, cx, cy, mins):
+        txt = (f"{fl['id']} : arrivée dans {mins:.1f} min" if self.scene.lang == "fr"
+               else f"{fl['id']}: arrives in {mins:.1f} min")
+        blit_text(surf, self.fonts, txt, (cx, cy), 13, MUTED, anchor="center")
+
+    def _hold_label(self, surf, left, cx, cy, s):
+        blit_text(surf, self.fonts, f"{left}", (cx, cy + 62 * s), 13, TEXT, bold=True, anchor="center")
+        blit_text(surf, self.fonts, self.L["in_hold"], (cx, cy + 76 * s), 10, MUTED, anchor="center")
+
+    def _cart_label(self, surf, c):
+        blit_text(surf, self.fonts, str(c.load), (c.x - 16 * math.cos(c.angle), c.y - 16 * math.sin(c.angle) - 18),
+                  11, TEXT, bold=True, anchor="center")
+
+    def _pile_labels(self, surf, fr: Frame):
+        for fi, n in enumerate(fr.ground_waiting):
+            if n:
+                px, py = self.scene.layout.stand[self.scene.flights[fi]["id"]]["pile"]
+                blit_text(surf, self.fonts, self.L["waiting_hall"].format(n=n), (px - 4, py + 56), 11, TITLE)
+        for cid, n in fr.hall_waiting.items():
+            if n:
+                blit_text(surf, self.fonts, self.L["waiting_hall"].format(n=n),
+                          self.scene.layout.hall_pile_label(cid), 11, TITLE, anchor="midtop")
+
+    def _belt_label(self, surf, st, n, cap):
+        blit_text(surf, self.fonts, f"{n} / {cap}", (st.cx, st.cy + 14), 12, TEXT, anchor="center")
+        if n >= cap:
+            blit_text(surf, self.fonts, self.L["belt_full"], (st.cx, st.cy + 30), 11, RED, anchor="center")
 
     def _draw_background(self) -> pygame.Surface:
-        L, lay, f = self.L, self.scene.layout, self.fonts
+        L, lay = self.L, self.scene.layout
         surf = pygame.Surface(self.size)
         surf.fill(BG)
         z = lay.zones
@@ -138,7 +199,6 @@ class Renderer:
         y = lay.walkway_y
         for x in range(int(z["apron"].x + 20), int(z["passport"].x + 4), 10):
             pygame.draw.line(surf, ROAD_LINE, (x, y), (x + 4, y), 1)
-        blit_text(surf, f, L["walkway"], (z["road"].x + 12, y + 6), 11, MUTED)
 
         # stands: markings and labels
         for fl in self.scene.flights:
@@ -147,8 +207,6 @@ class Renderer:
             s = st["scale"]
             pygame.draw.rect(surf, ROAD, pygame.Rect(cx - 112 * s, cy - 140 * s, 224 * s, 285 * s), 1,
                              border_radius=8)
-            blit_text(surf, f, L["stand"].format(flight=fl["id"]) + f" · {fl['aircraft']}",
-                      (cx, cy - 140 * s - 4), 12, MUTED, anchor="midbottom")
             for (x, yy) in st["carts"]:
                 pygame.draw.rect(surf, ROAD, pygame.Rect(x - 30, yy - 12, 52, 24), 1, border_radius=4)
 
@@ -162,13 +220,10 @@ class Renderer:
                 pygame.draw.line(surf, ROAD_LINE, pts[i], pts[i + 1], 1)
 
         # passport booths
-        for k, (bx, by) in enumerate(lay.booth_desk):
+        for bx, by in lay.booth_desk:
             r = pygame.Rect(bx - 9, by - 11, 26, 22)
-            pygame.draw.rect(surf, (44, 58, 88), r, border_radius=4)
+            pygame.draw.rect(surf, self.BOOTH, r, border_radius=4)
             pygame.draw.rect(surf, BORDER, r, 1, border_radius=4)
-            blit_text(surf, f, f"{k + 1}", (bx + 4, by), 11, TITLE, anchor="center")
-        blit_text(surf, f, L["booth"] + "s" if self.scene.lang == "en" else "Guichets",
-                  (lay.booth_desk[0][0] + 4, z["passport"].y + 30), 11, MUTED, anchor="center")
 
         # hall: dock, exit, belts
         dx, dy = lay.dock
@@ -176,17 +231,15 @@ class Renderer:
         n_f = len(self.scene.flights)
         pygame.draw.rect(surf, ROAD, pygame.Rect(dx - 8, dy - 30 * (n_c - 1) - 18, 34 + 30 * n_f, 30 * n_c + 8),
                          border_radius=6)
-        blit_text(surf, f, L["dock"], (dx - 8, dy + 30), 11, MUTED)
         ex, ey = lay.exit_door
         pygame.draw.rect(surf, (22, 101, 52), pygame.Rect(ex - 6, ey - 24, 8, 48), border_radius=3)
-        blit_text(surf, f, L["exit"], (ex - 12, ey - 30), 12, (134, 239, 172), anchor="bottomright")
         hx, hy = lay.hall_entry
         pygame.draw.line(surf, ROAD_LINE, (hx - 16, hy - 6), (hx + 16, hy - 6), 2)
-        for cid, st in lay.stadium.items():
+        for st in lay.stadium.values():
             self._belt_base(surf, st)
-            blit_text(surf, f, L["belt"].format(n=cid), (st.cx, st.cy - 28), 15, TEXT, bold=True, anchor="center")
             lx, ly = st.loading_point
             pygame.draw.polygon(surf, BELT_DASH, [(lx - 5, ly + 6), (lx + 5, ly + 6), (lx, ly - 4)])
+        self._static_labels(surf)
         return surf
 
     def _belt_base(self, surf, st):
@@ -211,9 +264,7 @@ class Renderer:
         if not fr.flights_visible[fi]:
             t_on = self.scene.f_on_blocks[fi]
             mins = (t_on - fr.t) / 60
-            txt = (f"{fl['id']} : arrivée dans {mins:.1f} min" if self.scene.lang == "fr"
-                   else f"{fl['id']}: arrives in {mins:.1f} min")
-            blit_text(surf, self.fonts, txt, (cx, cy), 13, MUTED, anchor="center")
+            self._arrival_label(surf, fl, cx, cy, mins)
             return
         fus = [(cx - 20 * s, cy - 105 * s), (cx - 10 * s, cy - 128 * s), (cx + 10 * s, cy - 128 * s),
                (cx + 20 * s, cy - 105 * s), (cx + 20 * s, cy + 105 * s), (cx + 6 * s, cy + 132 * s),
@@ -235,10 +286,8 @@ class Renderer:
         hx, hy = st["hold_door"]
         col = AMBER if fr.holds_open[fi] else AIRCRAFT_EDGE
         pygame.draw.rect(surf, col, pygame.Rect(hx - 2, hy - 9, 7 if fr.holds_open[fi] else 3, 18), border_radius=2)
-        left = fr.hold_left[fi]
-        if left:
-            blit_text(surf, self.fonts, f"{left}", (cx, cy + 62 * s), 13, TEXT, bold=True, anchor="center")
-            blit_text(surf, self.fonts, self.L["in_hold"], (cx, cy + 76 * s), 10, MUTED, anchor="center")
+        if fr.hold_left[fi]:
+            self._hold_label(surf, fr.hold_left[fi], cx, cy, s)
 
     def _belt_motion(self, surf, t):
         for st in self.scene.layout.stadium.values():
@@ -260,18 +309,18 @@ class Renderer:
         pygame.draw.aalines(surf, col, True, trailer)
         aa_polygon(surf, tractor, col)
         if c.load:
-            blit_text(surf, self.fonts, str(c.load), (c.x - 16 * math.cos(c.angle), c.y - 16 * math.sin(c.angle) - 18),
-                      11, TEXT, bold=True, anchor="center")
+            self._cart_label(surf, c)
 
     def _bag(self, surf, b):
         col = FLIGHT[b.flight % 4]
         if b.alpha < 1:
             col = hexblend(PANEL, col, b.alpha)
         col = self._c(col, b.flight)
-        pts = rotated_rect(b.x, b.y, 8, 6, b.angle)
+        pts = rotated_rect(b.x, b.y, *self.BAG_SIZE, b.angle)
         aa_polygon(surf, pts, col)
         if b.priority:
-            pygame.draw.aalines(surf, self._c(GOLD, b.flight), True, rotated_rect(b.x, b.y, 10, 8, b.angle))
+            pygame.draw.aalines(surf, self._c(GOLD, b.flight), True, rotated_rect(b.x, b.y, self.BAG_SIZE[0] + 2,
+                                                                                          self.BAG_SIZE[1] + 2, b.angle))
 
     def _pax(self, surf, p):
         if p.kind == "walk":
@@ -282,7 +331,7 @@ class Renderer:
             col = hexblend(AMBER, RED, p.wait_s / 1200.0)
         else:
             col = hexblend(PANEL, GREEN, p.alpha)
-        aa_circle(surf, p.x, p.y, 4, self._c(col, p.flight))
+        aa_circle(surf, p.x, p.y, self.PAX_R, self._c(col, p.flight))
 
     def _heatmap(self, surf, fr: Frame):
         """Crowd density around the belts: Gaussian kernel per waiting passenger on a coarse
@@ -395,14 +444,7 @@ class Renderer:
             self._bag(surf, b)
         for p in fr.pax:
             self._pax(surf, p)
-        for fi, n in enumerate(fr.ground_waiting):
-            if n:
-                px, py = self.scene.layout.stand[self.scene.flights[fi]["id"]]["pile"]
-                blit_text(surf, self.fonts, self.L["waiting_hall"].format(n=n), (px - 4, py + 56), 11, TITLE)
-        for cid, n in fr.hall_waiting.items():
-            if n:
-                blit_text(surf, self.fonts, self.L["waiting_hall"].format(n=n),
-                          self.scene.layout.hall_pile_label(cid), 11, TITLE, anchor="midtop")
+        self._pile_labels(surf, fr)
         # belt occupancy bars, inside each loop
         for cid, st in self.scene.layout.stadium.items():
             cap = next(c["capacity_bags"] for c in self.scene.carousels if str(c["id"]) == cid)
@@ -413,8 +455,6 @@ class Renderer:
             fill = r.copy()
             fill.width = int(w * min(n / cap, 1.0))
             pygame.draw.rect(surf, RED if n >= cap else FLIGHT[0], fill, border_radius=4)
-            blit_text(surf, self.fonts, f"{n} / {cap}", (st.cx, st.cy + 14), 12, TEXT, anchor="center")
-            if n >= cap:
-                blit_text(surf, self.fonts, self.L["belt_full"], (st.cx, st.cy + 30), 11, RED, anchor="center")
+            self._belt_label(surf, st, n, cap)
         if self.selected is not None:
             self._selection(surf, fr)

@@ -8,6 +8,8 @@ Controls (PLAN.md §6.5):
     H      crowd density heatmap around the belts
     click  a passenger: highlight them and their bags, show their timeline
 
+Split screen: `baggage viz --compare A.parquet B.parquet` (Space, arrows, S, R, Esc).
+
 Headless modes (no window, SDL dummy driver):
     --screenshot T [T ...]  render the given simulated times (s) to PNG and exit
     --benchmark N           draw N frames as fast as possible and print the frame rate
@@ -159,9 +161,98 @@ class App:
                 "fps_mean": 1 / mean, "fps_p95": 1 / p95}
 
 
+class CompareApp:
+    """Two traces on one shared clock. The 1920 x 1080 picture is scaled to the window."""
+
+    def __init__(self, path_a: Path, path_b: Path, headless: bool = False, speed: float = 30):
+        self.pg = _init_pygame(headless)
+        from baggage.trace import Trace
+
+        from .projector import SIZE
+        from .video import make_view
+
+        flags = 0 if headless else self.pg.RESIZABLE
+        self.window = self.pg.display.set_mode((1440, 810), flags, vsync=0 if headless else 1)
+        self.pg.display.set_caption(f"{Path(path_a).stem} / {Path(path_b).stem}")
+        self.view = make_view([Trace.load(path_a), Trace.load(path_b)])
+        self.canvas = self.pg.Surface(SIZE)
+        self.stem = f"{Path(path_a).stem}_vs_{Path(path_b).stem}"
+        self.t, self.speed, self.paused = 0.0, speed, False
+
+    def seek(self, t: float):
+        self.t = min(max(t, 0.0), self.view.end_time + 60)
+        for scene in self.view.scenes:
+            scene.reset_smoothing()
+
+    def draw(self, dt: float | None = None):
+        self.view.draw(self.canvas, self.t, self.speed, self.paused, dt)
+
+    def screenshot(self, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.pg.image.save(self.canvas, str(path))
+        return path
+
+    def key(self, key) -> bool:
+        """Handle one key; False means quit."""
+        pg = self.pg
+        if key == pg.K_ESCAPE:
+            return False
+        if key == pg.K_SPACE:
+            self.paused = not self.paused
+        elif key in (pg.K_RIGHT, pg.K_LEFT):
+            self.seek(self.t + (SEEK_S if key == pg.K_RIGHT else -SEEK_S))
+        elif key == pg.K_UP:
+            self.speed = next((s for s in SPEEDS if s > self.speed), SPEEDS[-1])
+        elif key == pg.K_DOWN:
+            self.speed = next((s for s in reversed(SPEEDS) if s < self.speed), SPEEDS[0])
+        elif key == pg.K_r:
+            self.seek(0.0)
+        elif key == pg.K_s:
+            print("screenshot:", self.screenshot(Path("outputs") / f"{self.stem}_t{int(self.t):05d}.png"))
+        return True
+
+    def run(self, max_frames: int | None = None) -> float:
+        """The interactive loop, capped at 60 FPS; returns the last measured frame rate."""
+        pg, clock, running, frames = self.pg, self.pg.time.Clock(), True, 0
+        while running and (max_frames is None or frames < max_frames):
+            frames += 1
+            dt = clock.tick_busy_loop(60) / 1000.0 * self.speed
+            for e in pg.event.get():
+                if e.type == pg.QUIT or (e.type == pg.KEYDOWN and not self.key(e.key)):
+                    running = False
+            if not self.paused:
+                self.t = min(self.t + dt, self.view.end_time + 60)
+            self.draw(None if self.paused else dt)
+            ww, wh = self.window.get_size()
+            k = min(ww / self.canvas.get_width(), wh / self.canvas.get_height())
+            img = pg.transform.smoothscale(self.canvas, (max(int(self.canvas.get_width() * k), 1),
+                                                         max(int(self.canvas.get_height() * k), 1)))
+            self.window.fill((0, 0, 0))
+            self.window.blit(img, ((ww - img.get_width()) // 2, (wh - img.get_height()) // 2))
+            pg.display.flip()
+        return clock.get_fps()
+
+
+def _main_compare(args) -> int:
+    app = CompareApp(*map(Path, args.compare), headless=bool(args.screenshot or args.run_frames), speed=args.speed)
+    app.seek(args.start)
+    if args.screenshot:
+        for t in args.screenshot:
+            app.seek(t)
+            app.draw()
+            print("screenshot:", app.screenshot(Path(f"{args.out}_t{int(t):05d}.png")))
+        return 0
+    fps = app.run(max_frames=args.run_frames)
+    if args.run_frames:
+        print(f"real loop: {fps:.1f} FPS over {args.run_frames} frames (cap 60)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="baggage viz", description="Animated replay of a trace (pygame).")
-    ap.add_argument("--trace", required=True, help="trace file (.parquet or .json) written by `baggage run`")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--trace", help="trace file (.parquet or .json) written by `baggage run`")
+    src.add_argument("--compare", nargs=2, metavar=("A", "B"), help="two traces, split screen on one shared clock")
     ap.add_argument("--speed", type=float, default=30, help="initial speed (simulated s per real s)")
     ap.add_argument("--screenshot", type=float, nargs="+", metavar="T", help="render these times (s) and exit")
     ap.add_argument("--out", default="outputs/viz", help="screenshot file prefix (default outputs/viz)")
@@ -173,6 +264,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--flight", type=int, metavar="N", help="start with flight N (1-4) highlighted")
     ap.add_argument("--heatmap", action="store_true", help="start with the crowd heatmap on")
     args = ap.parse_args(argv)
+
+    if args.compare:
+        unsupported = [o for o, v in (("--benchmark", args.benchmark), ("--select", args.select), ("--debug", args.debug),
+                                      ("--flight", args.flight), ("--heatmap", args.heatmap)) if v]
+        if unsupported:
+            ap.error(f"{', '.join(unsupported)}: not available with --compare")
+        return _main_compare(args)
 
     headless = bool(args.screenshot or args.benchmark or args.run_frames)
     app = App(Path(args.trace), headless=headless, speed=args.speed)

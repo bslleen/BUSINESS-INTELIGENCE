@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from baggage.cli import PLANNED, main
+from baggage.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,7 +14,7 @@ def test_help_lists_all_commands(capsys):
         main(["--help"])
     assert info.value.code == 0
     out = capsys.readouterr().out
-    for command in ["config", "sample", *PLANNED]:
+    for command in ["config", "sample", "viz", "video"]:
         assert command in out
 
 
@@ -48,7 +48,7 @@ def test_sample_command_bad_spec(capsys):
     assert "takes 3 argument" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("command", list(PLANNED))
-def test_planned_commands_say_which_phase(command, capsys):
-    assert main([command, "--anything", "x"]) == 2
-    assert "Phase" in capsys.readouterr().err
+def test_unknown_options_are_rejected():
+    with pytest.raises(SystemExit) as info:
+        main(["sample", "const(2)", "--bogus"])
+    assert info.value.code == 2

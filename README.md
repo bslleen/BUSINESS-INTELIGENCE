@@ -29,7 +29,7 @@ baggage run --config configs/scenarios/s6_fast_passport.yaml --seed 3
 baggage run --format json                        # JSON trace instead of Parquet
 baggage compare                                  # baseline + all scenarios, 40 replications each (~15 s)
 baggage sweep                                    # every sensitivity sweep, 40 replications (~1 min)
-baggage findings                                 # outputs/compare/findings.md: the 5 main conclusions
+baggage findings                                 # outputs/compare/findings.md: the 6 main conclusions
 baggage validate                                 # vérification + validation report (~8 s)
 baggage formal                                   # state machines on every trace, Petri net, Markov chain, diagrams (~6 s)
 baggage rngtest                                  # PCG64 vs MINSTD vs RANDU, sampling checks (~3 s)
@@ -38,6 +38,9 @@ baggage sweep --param ramp.agents --values 2 4 8 # a custom sweep
 baggage viz --trace outputs/baseline_seed1.parquet   # animated replay (needs the viz extra)
 baggage viz --trace outputs/baseline_seed1.parquet --screenshot 630 850 --out outputs/viz
 baggage viz --trace outputs/baseline_seed1.parquet --screenshot 1100 --select P0024 --heatmap --flight 1
+baggage viz --compare A.parquet B.parquet        # split screen, one shared clock
+baggage video --trace T.parquet --out v.mp4      # MP4, 1080p 30 fps, 80 s (--duration / --speed)
+baggage video --compare A.parquet B.parquet --out v.mp4
 baggage --help                                   # list all commands
 baggage config configs/baseline.yaml             # validate + print a config
 baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # scenario merged onto baseline
@@ -77,8 +80,8 @@ pytest                                           # run the tests
 | 4b | Formal models (FSM, Petri, Markov) and RNG tests | ✅ done |
 | 5 | Pygame visualization v1 (layout, motion, controls) | ✅ done |
 | 6 | Visualization polish (charts, click, heatmap, flight highlight) | ✅ done |
-| 7 | Split-screen and video export | ⏳ next |
-| 8 | Streamlit dashboard | — |
+| 7 | Split-screen and video export | ✅ done |
+| 8 | Streamlit dashboard | ⏳ next |
 | 9 | Report and final package | — |
 
 **Phase 0 added:** `pyproject.toml` (core dependencies plus extras `viz`,
@@ -280,3 +283,29 @@ earlier; loader utilization drops from 60 % to 41 %.
 - Tests: chart series equal the frame counts, timeline of P0024, bag
   owners, click selection, flight keys, tooltip never covers a belt,
   every feature drawn together.
+
+**Conclusion 6 in `findings.md`**: the bottleneck is aircraft unloading, not
+belt loading (s1 vs s9), with the utilization of agents and loaders.
+
+**Phase 7 added** (PLAN.md §6.6–6.7, notes in §6.7b):
+
+- `viz/projector.py`: 1920 × 1080 views (one scenario, or two on one shared
+  clock with the live B − A difference in the middle). No text under 24 px:
+  a smaller size raises an error.
+- `viz/cards.py`: French title card and end card. The end-card numbers are
+  checked against `findings.md`; a mismatch stops the export.
+- `viz/video.py`: headless MP4 export. `viz/app.py`: `--compare` window.
+- Tests: `tests/test_video.py`.
+
+To make the three videos (needs `baggage compare`, `sweep` and `findings` first):
+
+```bash
+baggage run
+for s in s4_two_flights_same_belt s5_two_flights_two_belts s6_fast_passport; do
+  baggage run --config configs/scenarios/$s.yaml
+done
+baggage video --trace outputs/baseline_seed1.parquet --out outputs/videos/demo_baseline.mp4
+baggage video --compare outputs/s4_two_flights_same_belt_seed1.parquet outputs/s5_two_flights_two_belts_seed1.parquet \
+  --duration 85 --out outputs/videos/compare_s4_s5.mp4
+baggage video --compare outputs/baseline_seed1.parquet outputs/s6_fast_passport_seed1.parquet --out outputs/videos/compare_s0_s6.mp4
+```

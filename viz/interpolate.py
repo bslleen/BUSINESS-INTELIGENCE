@@ -442,6 +442,16 @@ class Scene:
 
     # ------------------------------------------------------------------ facts for the HUD
 
+    def wait_per_passenger(self, t: float) -> float:
+        """Carousel wait accumulated by time t (min), divided by the number of passengers with bags.
+
+        It only grows, and ends at the KPI ``carousel_wait_mean``. Dividing by the passengers who are
+        already there would mislead in a live comparison: people who have just arrived lower that mean,
+        so the scenario that brings passengers to the belt sooner would look better."""
+        bags = self.p_nbags > 0
+        waited = np.clip(np.minimum(self.p_exit[bags], t) - self.p_car[bags], 0, None)
+        return float(waited.sum() / max(bags.sum(), 1) / 60)
+
     def first_last_bag(self) -> list[tuple[float, float]]:
         out = []
         for fi in range(len(self.flights)):

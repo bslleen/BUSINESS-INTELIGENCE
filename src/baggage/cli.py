@@ -1,8 +1,4 @@
-"""Command-line interface: ``baggage <command> ...``.
-
-Commands that belong to later phases are already listed (so ``--help`` shows
-the full plan) but print which phase will add them.
-"""
+"""Command-line interface: ``baggage <command> ...``."""
 
 from __future__ import annotations
 
@@ -17,12 +13,6 @@ import yaml
 from . import __version__
 from .config import ConfigError, load_config
 from .distributions import DistributionError, RandomStreams, parse_distribution
-
-# Commands not implemented yet -> (phase, one-line help)
-PLANNED = {
-    "video": ("7", "export an MP4 of a trace"),
-}
-
 
 # --------------------------------------------------------------------------- #
 # Implemented commands
@@ -167,17 +157,6 @@ def cmd_sample(args: argparse.Namespace) -> int:
     return 0
 
 
-def _planned(name: str):
-    phase, _ = PLANNED[name]
-
-    def handler(_args: argparse.Namespace) -> int:
-        print(f"'baggage {name}' is not implemented yet (planned for Phase {phase}, see PLAN.md §11).",
-              file=sys.stderr)
-        return 2
-
-    return handler
-
-
 # --------------------------------------------------------------------------- #
 # Parser
 # --------------------------------------------------------------------------- #
@@ -240,6 +219,7 @@ def build_parser() -> argparse.ArgumentParser:
     # `baggage viz ...` is handed to the viz package (pygame), imported only then:
     # the engine itself never imports pygame.
     sub.add_parser("viz", help="animated replay of a trace (pygame); see `baggage viz --help`", add_help=False)
+    sub.add_parser("video", help="export a replay to MP4 (1080p); see `baggage video --help`", add_help=False)
 
     p = sub.add_parser("formal", help="state machines on every trace, Petri net, Markov chain, diagrams")
     p.add_argument("--reps", type=int, default=40, help="replications per scenario (default 40)")
@@ -270,28 +250,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--show", type=int, default=0, metavar="K", help="also print the first K values")
     p.set_defaults(func=cmd_sample)
 
-    for name, (phase, help_text) in PLANNED.items():
-        p = sub.add_parser(name, help=f"{help_text}  [Phase {phase}]")
-        p.set_defaults(func=_planned(name))
-
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] == ["viz"]:
+    if argv[:1] in (["viz"], ["video"]):
         try:
-            from viz.app import main as viz_main
+            if argv[0] == "viz":
+                from viz.app import main as viz_main
+            else:
+                import imageio_ffmpeg  # noqa: F401  (part of the viz extra)
+
+                from viz.video import main as viz_main
         except ImportError as exc:
-            print(f"error: the replay needs pygame-ce: pip install -e \".[viz]\" ({exc})", file=sys.stderr)
+            print(f"error: 'baggage {argv[0]}' needs the viz extra: pip install -e \".[viz]\" ({exc})", file=sys.stderr)
             return 1
         return viz_main(argv[1:])
     parser = build_parser()
-    # Planned commands accept any arguments for now (so the documented syntax
-    # reaches the "not implemented yet" message); the others are strict.
-    args, extra = parser.parse_known_args(argv)
-    if extra and args.command not in PLANNED:
-        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 0
