@@ -297,15 +297,27 @@ belt loading (s1 vs s9), with the utilization of agents and loaders.
 - `viz/video.py`: headless MP4 export. `viz/app.py`: `--compare` window.
 - Tests: `tests/test_video.py`.
 
-To make the three videos (needs `baggage compare`, `sweep` and `findings` first):
+Each comparison video shows the run whose difference in carousel wait is
+closest to the 40-run mean (`baggage representative`): run 24 for s4 vs s5,
+run 22 for s0 vs s6.
+
+**Videos:** [release v0.7-videos](https://github.com/bslleen/BUSINESS-INTELIGENCE/releases/tag/v0.7-videos)
+
+To make them again (needs `baggage compare`, `sweep` and `findings` first):
 
 ```bash
-baggage run
-for s in s4_two_flights_same_belt s5_two_flights_two_belts s6_fast_passport; do
-  baggage run --config configs/scenarios/$s.yaml
-done
-baggage video --trace outputs/baseline_seed1.parquet --out outputs/videos/demo_baseline.mp4
-baggage video --compare outputs/s4_two_flights_same_belt_seed1.parquet outputs/s5_two_flights_two_belts_seed1.parquet \
-  --duration 85 --out outputs/videos/compare_s4_s5.mp4
-baggage video --compare outputs/baseline_seed1.parquet outputs/s6_fast_passport_seed1.parquet --out outputs/videos/compare_s0_s6.mp4
+S=configs/scenarios; V=outputs/videos
+baggage run                                                    # seed 1
+baggage video --trace outputs/baseline_seed1.parquet --out $V/demo_baseline.mp4
+
+baggage representative s4_two_flights_same_belt s5_two_flights_two_belts      # -> seed 24
+baggage run --seed 24 --config $S/s4_two_flights_same_belt.yaml
+baggage run --seed 24 --config $S/s5_two_flights_two_belts.yaml
+baggage video --compare outputs/s4_two_flights_same_belt_seed24.parquet outputs/s5_two_flights_two_belts_seed24.parquet \
+  --duration 85 --out $V/compare_s4_s5.mp4
+
+baggage representative baseline s6_fast_passport                              # -> seed 22
+baggage run --seed 22
+baggage run --seed 22 --config $S/s6_fast_passport.yaml
+baggage video --compare outputs/baseline_seed22.parquet outputs/s6_fast_passport_seed22.parquet --out $V/compare_s0_s6.mp4
 ```

@@ -162,6 +162,19 @@ def paired_difference(scenario: Replications, baseline: Replications,
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
+def representative_seed(scenario: Replications, baseline: Replications,
+                        metric: str = "carousel_wait_mean") -> dict:
+    """The replication whose paired difference is closest to the mean difference (ties: lowest seed).
+
+    Used to choose which run to show in a video: a single run picked this way looks like the average.
+    It is an illustration only; conclusions always come from all the replications."""
+    d = (scenario.metrics[metric] - baseline.metrics[metric]).dropna().sort_index()
+    if d.empty:
+        raise ValueError("the two experiments share no seed")
+    seed = int((d - d.mean()).abs().idxmin())
+    return {"seed": seed, "diff": float(d.loc[seed]), "mean_diff": float(d.mean()), "n": len(d)}
+
+
 # --------------------------------------------------------------------------- #
 # Changing one parameter (sensitivity sweeps)
 # --------------------------------------------------------------------------- #

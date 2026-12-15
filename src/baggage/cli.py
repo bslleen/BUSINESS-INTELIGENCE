@@ -81,6 +81,21 @@ def cmd_findings(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_representative(args: argparse.Namespace) -> int:
+    """The seed whose paired difference B - A is closest to the mean over all replications."""
+    from .experiment import representative_seed
+    from .findings import load_compare
+
+    runs = load_compare(Path(args.compare_dir))
+    for name in (args.a, args.b):
+        if name not in runs:
+            print(f"error: no scenario '{name}' in {args.compare_dir}; choose from {', '.join(runs)}", file=sys.stderr)
+            return 1
+    r = representative_seed(runs[args.b], runs[args.a])
+    print(f"seed {r['seed']}: carousel wait B - A = {r['diff']:+.2f} min (mean of {r['n']} runs: {r['mean_diff']:+.2f} min)")
+    return 0
+
+
 def cmd_formal(args: argparse.Namespace) -> int:
     """State machines on every trace, Petri net properties, Markov chain, diagrams."""
     from .formal.report import run_formal
@@ -242,6 +257,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sweeps-dir", default="outputs/sweeps")
     p.add_argument("--out", default="outputs/compare/findings.md")
     p.set_defaults(func=cmd_findings)
+
+    p = sub.add_parser("representative", help="seed whose difference B - A is closest to the mean (to choose a video)")
+    p.add_argument("a", help="scenario A, e.g. s4_two_flights_same_belt")
+    p.add_argument("b", help="scenario B, e.g. s5_two_flights_two_belts")
+    p.add_argument("--compare-dir", default="outputs/compare")
+    p.set_defaults(func=cmd_representative)
 
     p = sub.add_parser("sample", help="draw from a distribution string, e.g. \"tri(3,4,6)\"")
     p.add_argument("spec", help='distribution, e.g. "norm(300, 90, min=60)"')

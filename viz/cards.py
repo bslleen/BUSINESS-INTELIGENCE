@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pygame
 
-from baggage.experiment import paired_difference, summarize
+from baggage.experiment import paired_difference, representative_seed, summarize
 from baggage.findings import load_compare
 
 from .projector import SIZE, SOFT, BigFonts, fit_text, number
@@ -129,6 +129,18 @@ def card_values(story: Story, compare_dir: Path) -> list[tuple[Row, tuple[float,
     return out
 
 
+def run_note(story: Story, compare_dir: Path, seed: int) -> str:
+    """Which run the animation shows, and whether it is the one closest to the mean difference."""
+    row = story.rows[0]
+    if row.versus:
+        runs = load_compare(compare_dir)
+        r = representative_seed(runs[row.scenario], runs[row.versus])
+        if r["seed"] == seed:
+            return (f"Animation : run n° {seed}, représentatif de la moyenne des {r['n']} runs "
+                    f"(attente au tapis : {number(r['diff'], 'fr', 2, sign=True)} min)")
+    return f"L'animation montre une seule exécution (graine {seed}) : ses valeurs diffèrent des moyennes."
+
+
 def check_against_findings(values, findings: str) -> None:
     """Every number must be written in findings.md, next to its own CI (same rounding)."""
     for row, v in values:
@@ -205,7 +217,7 @@ def title_card(story: Story) -> pygame.Surface:
     return surf
 
 
-def end_card(story: Story, values, findings: str, seeds: list[int], reps: int) -> pygame.Surface:
+def end_card(story: Story, values, findings: str, note: str, reps: int) -> pygame.Surface:
     surf, f = pygame.Surface(SIZE), BigFonts()
     surf.fill(BG)
     compare = story.rows[0].versus is not None
@@ -227,6 +239,6 @@ def end_card(story: Story, values, findings: str, seeds: list[int], reps: int) -
         blit_text(surf, f, ci, (box.right - 36, box.y + 80), 30, SOFT, anchor="topright")
         y += 146
     y = _paragraph(surf, f, answer_text(story, findings), y + 26, 46, GOLD, bold=True)
-    blit_text(surf, f, f"L’animation montre une seule exécution (graine {seeds[0]}) : ses valeurs diffèrent des moyennes.",
+    blit_text(surf, f, french(note),
               (SIZE[0] / 2, 1030), 28, SOFT, anchor="midbottom")
     return surf

@@ -41,7 +41,7 @@ def export(trace_paths: list[Path], out: Path, duration: float = 80, speed: floa
 
     from baggage.trace import Trace
 
-    from .cards import card_values, check_against_findings, end_card, story_for, title_card
+    from .cards import card_values, check_against_findings, end_card, run_note, story_for, title_card
     from .projector import SIZE
 
     pygame.init()
@@ -52,6 +52,11 @@ def export(trace_paths: list[Path], out: Path, duration: float = 80, speed: floa
     values = card_values(story, compare_dir)
     check_against_findings(values, findings)
     reps = sum(1 for line in (compare_dir / "replications.csv").open() if line.startswith(f"{story.rows[0].scenario},"))
+
+    seeds = {t.meta["seed"] for t in traces}
+    if len(seeds) > 1:
+        raise ValueError("the two traces use different seeds; a paired comparison needs the same one")
+    note = run_note(story, compare_dir, seeds.pop())
 
     view = make_view(traces)
     sim_s = view.end_time + TAIL_S
@@ -75,7 +80,7 @@ def export(trace_paths: list[Path], out: Path, duration: float = 80, speed: floa
         return mixed
 
     title = title_card(story)
-    end = end_card(story, values, findings, [t.meta["seed"] for t in traces], reps)
+    end = end_card(story, values, findings, note, reps)
     first = sim_frame(0).copy()
 
     def frames():

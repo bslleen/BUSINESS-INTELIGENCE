@@ -125,3 +125,20 @@ def test_export_is_a_1080p_30fps_mp4_of_the_requested_length(traces, tmp_path, m
     assert info["length_s"] == pytest.approx(20, abs=0.1)
     probe = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-i", str(out)], capture_output=True, text=True).stderr
     assert "h264" in probe and "1920x1080" in probe and re.search(r"\b30 fps", probe) and "00:00:20.0" in probe
+
+
+def test_representative_run_and_its_note(tmp_path):
+    import pandas as pd
+
+    from baggage.experiment import representative_seed
+    from baggage.findings import load_compare
+
+    waits = {"baseline": [3.0, 3.0, 3.0], cards.S6: [3.1, 3.5, 3.6]}              # differences 0.1, 0.5, 0.6: mean 0.4
+    pd.DataFrame([{"scenario": k, "seed": i + 1, "carousel_wait_mean": w, "passport_wait_mean": 1.0}
+                  for k, v in waits.items() for i, w in enumerate(v)]).to_csv(tmp_path / "replications.csv", index=False)
+    runs = load_compare(tmp_path)
+    r = representative_seed(runs[cards.S6], runs["baseline"])
+    assert r["seed"] == 2 and r["diff"] == pytest.approx(0.5) and r["mean_diff"] == pytest.approx(0.4)
+    story = cards.STORIES[("baseline", cards.S6)]
+    assert "run n° 2, représentatif de la moyenne des 3 runs" in cards.run_note(story, tmp_path, 2)
+    assert "diffèrent" in cards.run_note(story, tmp_path, 1)
