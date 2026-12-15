@@ -17,23 +17,9 @@ import pygame
 from baggage.experiment import paired_difference, representative_seed, summarize
 from baggage.findings import load_compare
 
+from .labels import NAMES
 from .projector import SIZE, SOFT, BigFonts, fit_text, number
 from .render import BG, BORDER, FLIGHT, GOLD, GREEN, PANEL, RED, TEXT, TITLE, blit_text
-
-# scenario -> short French name (header of each half, title card)
-NAMES = {
-    "baseline": "Scénario de référence",
-    "s1_more_agents": "5 agents de piste",
-    "s2_bigger_carts": "Chariots plus grands",
-    "s3_priority_first": "Prioritaires d'abord",
-    "s4_two_flights_same_belt": "Un seul tapis",
-    "s5_two_flights_two_belts": "Deux tapis",
-    "s6_fast_passport": "8 guichets",
-    "s7_slow_passport": "2 guichets",
-    "s8_congested_passport": "Passeport saturé",
-    "s9_three_loaders": "3 bagagistes",
-}
-
 
 @dataclass
 class Row:

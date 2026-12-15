@@ -21,7 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 viz = ["pygame-ce>=2.4", "imageio[ffmpeg]>=2.33"]
-dashboard = ["streamlit>=1.30", "plotly>=5.18"]
+dashboard = ["streamlit>=1.30", "plotly>=5.18", "kaleido>=1.0", "graphviz>=0.20"]   # kaleido: PNG/SVG export, needs Chrome
 formal = ["graphviz>=0.20"]   # also needs the system binary: `brew install graphviz`
 dev = ["pytest>=7.4"]
 all = ["baggage-sim[viz,dashboard,formal,dev]"]

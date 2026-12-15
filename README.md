@@ -18,7 +18,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"          # engine + tests
 pip install -e ".[viz]"          # pygame-ce, for `baggage viz`
-# later phases:  pip install -e ".[all]"   (pygame-ce, streamlit, graphviz, ...)
+pip install -e ".[dashboard]"    # streamlit, plotly, for the dashboard
 ```
 
 ## Usage
@@ -41,6 +41,7 @@ baggage viz --trace outputs/baseline_seed1.parquet --screenshot 1100 --select P0
 baggage viz --compare A.parquet B.parquet        # split screen, one shared clock
 baggage video --trace T.parquet --out v.mp4      # MP4, 1080p 30 fps, 80 s (--duration / --speed)
 baggage video --compare A.parquet B.parquet --out v.mp4
+streamlit run dashboard/streamlit_app.py         # dashboard, http://localhost:8501
 baggage --help                                   # list all commands
 baggage config configs/baseline.yaml             # validate + print a config
 baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # scenario merged onto baseline
@@ -81,8 +82,8 @@ pytest                                           # run the tests
 | 5 | Pygame visualization v1 (layout, motion, controls) | ✅ done |
 | 6 | Visualization polish (charts, click, heatmap, flight highlight) | ✅ done |
 | 7 | Split-screen and video export | ✅ done |
-| 8 | Streamlit dashboard | ⏳ next |
-| 9 | Report and final package | — |
+| 8 | Streamlit dashboard | ✅ done |
+| 9 | Report and final package | ⏳ next |
 
 **Phase 0 added:** `pyproject.toml` (core dependencies plus extras `viz`,
 `dashboard`, `formal`, `dev`), the `src/baggage` package, the `baggage` CLI
@@ -321,3 +322,22 @@ baggage run --seed 22
 baggage run --seed 22 --config $S/s6_fast_passport.yaml
 baggage video --compare outputs/baseline_seed22.parquet outputs/s6_fast_passport_seed22.parquet --out $V/compare_s0_s6.mp4
 ```
+
+**Phase 8 added** (PLAN.md §9, notes in §9b): `streamlit run dashboard/streamlit_app.py`
+
+- **Single run:** parameters in the sidebar, KPI cards (compared with the
+  baseline, same seed), histogram, timeline, per-flight table, button to open
+  the animation of this run.
+- **Comparison:** scenarios and R to choose; means with CI, box plots, paired
+  differences with the 15 s rule, table of every KPI.
+- **Sensitivity:** one parameter over a range, with its CI band.
+- **Validation:** Erlang C, Little's law, Markov steady state, random number
+  tests with the RANDU planes in 3D. Run `baggage validate`, `formal` and
+  `rngtest` first, or use the button on the page.
+- **Formal models:** Petri net player (fire, undo, random, to the end), the five
+  state machines, the Markov chain.
+- **Bag Gantt:** one row per bag, one colour per stage.
+- Every chart has its data table and CSV / PNG / SVG exports. PNG and SVG need
+  Google Chrome (charts) and Graphviz (diagrams).
+- Tests: `tests/test_dashboard.py` opens every page and tab, in French and
+  English, and runs every scenario.

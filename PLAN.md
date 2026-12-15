@@ -109,7 +109,10 @@ baggage-sim/
 │   ├── hud.py             # clock, counters, live mini-charts, legend
 │   └── assets/            # fonts (e.g. Inter), optional icons
 ├── dashboard/
-│   └── streamlit_app.py
+│   ├── streamlit_app.py   # entry point and navigation
+│   ├── ui.py              # language, number format, exports
+│   ├── charts.py          # Plotly charts
+│   └── views/             # one file per page
 ├── tests/
 ├── outputs/               # traces, figures, videos (gitignored)
 └── report/
@@ -474,7 +477,7 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 - The split screen and the videos use their own 1920 × 1080 layout (`viz/projector.py`) with no text under 24 px. Each half shows passport control and the baggage hall.
 - Live carousel wait = wait accumulated so far / number of passengers with bags. It ends at the KPI. The mean over passengers already at the belt was rejected: people who have just arrived lower it, so the scenario that brings them sooner (s6) looked better at the peak.
 - Colours of the difference B − A: green = lower, red = higher; neutral for bags on the belt and for waits less than 15 s apart.
-- The replay shows one run (seed 1); the end card gives the 40-replication means and CIs and says so. Its numbers must appear in `findings.md`, otherwise the export stops.
+- The replay shows one run: seed 1 for the demo, and for a comparison the run whose paired difference is closest to the 40-run mean (`baggage representative`). The end card gives the 40-replication means and CIs and names the run. Its numbers must appear in `findings.md`, otherwise the export stops.
 
 ## 7. Experiments and statistics
 
@@ -550,6 +553,16 @@ Pages:
 5. **Bag Gantt:** one row per bag, bars for each stage (hold → cart → transit → belt → picked), colored by stage. This shows instantly where time goes.
 
 Export buttons: CSV of KPIs, and PNG/SVG of every chart (also saved to `report/figures/`).
+
+### 9b Implementation notes (Phase 8)
+
+- Pages are in `dashboard/views/`, the Plotly charts in `dashboard/charts.py` (no Streamlit call, so they can be tested), language, number format and exports in `dashboard/ui.py`. French by default, English from the sidebar.
+- Pages 1, 2, 3 and 5 simulate live. Page 4 reads the files of `baggage validate`, `formal` and `rngtest`; its button runs the command again.
+- Comparison uses the method of §7: green / red only for policy scenarios and s5 − s4, and a significant change under 15 s is grey.
+- The comparison box plots use every passenger of every run; whiskers are the 5th and 95th percentiles.
+- The Gantt has a fifth stage, "in the hall, before the belt", so the stages add up exactly to on-blocks → pickup. A tick shows when the owner reaches the belt.
+- The server only listens on `localhost` (`.streamlit/config.toml`).
+- PNG / SVG are made on request and saved as `report/figures/dash_*`.
 
 ## 10. Report skeleton (report/report_outline.md)
 
