@@ -15,6 +15,10 @@ matplotlib.use("Agg")   # files only, no window
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.ticker import ScalarFormatter
+
+from .findings import PRACTICAL_MIN
+from .names import scenario_label
 
 BLUE, ORANGE = "#257de0", "#f47230"        # categorical slots 1 and 2
 NEUTRAL = "#9c9c9c"                          # "no significant difference", reference lines
@@ -29,6 +33,7 @@ LABELS = {
         "no_verdict": "Scénarios de stress : effet imposé, montré sans verdict (IC 95 %, mêmes graines).",
         "better": "significativement mieux",
         "worse": "significativement moins bien",
+        "small": "significatif, mais moins de 15 s",
         "ns": "pas de différence significative",
         "wait_dist": "Attente au tapis par passager (min)",
         "priority": "prioritaires",
@@ -52,6 +57,7 @@ LABELS = {
         "no_verdict": "Stress scenarios: imposed change, shown without a verdict (95 % CI, same seeds).",
         "better": "significantly better",
         "worse": "significantly worse",
+        "small": "significant, but under 15 s",
         "ns": "no significant difference",
         "wait_dist": "Carousel wait per passenger (min)",
         "priority": "priority",
@@ -82,12 +88,24 @@ def _style() -> None:
     })
 
 
-def scenario_label(name: str) -> str:
-    """'s1_more_agents' -> 's1 more agents', 'baseline' -> 's0 baseline'."""
-    return "s0 baseline" if name == "baseline" else name.replace("_", " ")
+class _CommaFormatter(ScalarFormatter):
+    """Axis numbers with a decimal comma."""
+
+    def __call__(self, x, pos=None):
+        return super().__call__(x, pos).replace(".", ",")
 
 
-def _save(fig, path: Path) -> Path:
+def _num(x: float, digits: int, lang: str) -> str:
+    txt = f"{x:.{digits}f}"
+    return txt.replace(".", ",") if lang == "fr" else txt
+
+
+def _save(fig, path: Path, lang: str) -> Path:
+    if lang == "fr":
+        for ax in fig.axes:
+            for axis in (ax.xaxis, ax.yaxis):
+                if type(axis.get_major_formatter()) is ScalarFormatter:
+                    axis.set_major_formatter(_CommaFormatter())
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=160, bbox_inches="tight")
     plt.close(fig)
@@ -116,12 +134,12 @@ def compare_means(summaries: dict[str, pd.DataFrame], out: Path, lang: str = "fr
         ax.set_title(L[m])
         ax.grid(axis="y", visible=False)
         for yi, mi, hi in zip(y, means, hws):
-            ax.text(mi + hi + 0.02 * max(means + hws), yi, f"{mi:.1f}", va="center", fontsize=8, color=TEXT_2,
+            ax.text(mi + hi + 0.02 * max(means + hws), yi, _num(mi, 1, lang), va="center", fontsize=8, color=TEXT_2,
                     bbox={"facecolor": "white", "edgecolor": "none", "pad": 1}, zorder=4)
-    np.atleast_1d(axes)[0].set_yticks(y, [scenario_label(n) for n in names])
+    np.atleast_1d(axes)[0].set_yticks(y, [scenario_label(n, lang) for n in names])
     fig.text(0.01, -0.02, f"{L['ci']}, t de Student" if lang == "fr" else f"{L['ci']}, Student t",
              fontsize=8, color=TEXT_2)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 def compare_paired(comparisons: list, out: Path, lang: str = "fr", verdicts: bool = True,
@@ -142,19 +160,24 @@ def compare_paired(comparisons: list, out: Path, lang: str = "fr", verdicts: boo
         for yi, comp in zip(y, comparisons):
             row = comp.diff.loc[m]
             c = colors.get(row["verdict"], NEUTRAL) if verdicts else TEXT_2
+            # both metrics are times in minutes: under the practical threshold, the marker is hollow
+            small = verdicts and c != NEUTRAL and abs(row["diff_mean"]) < PRACTICAL_MIN
             ax.plot([row["diff_ci_low"], row["diff_ci_high"]], [yi, yi], color=c, lw=2, solid_capstyle="round")
-            ax.plot(row["diff_mean"], yi, "o", ms=7, color=c, mec="white", mew=1.5, zorder=3)
+            ax.plot(row["diff_mean"], yi, "o", ms=7, color="white" if small else c, mec=c if small else "white",
+                    mew=1.5, zorder=3)
         ax.set_title(L[m])
         ax.set_xlabel(L["diff_generic"])
+        ax.locator_params(axis="x", nbins=6)
         ax.grid(axis="y", visible=False)
-    np.atleast_1d(axes)[0].set_yticks(y, [c.label for c in comparisons])
+    np.atleast_1d(axes)[0].set_yticks(y, [c.label.replace(" vs ", " - ") for c in comparisons])
     if verdicts:
         handles = [plt.Line2D([], [], color=c, marker="o", lw=2, label=L[k])
                    for k, c in (("better", BLUE), ("worse", ORANGE), ("ns", NEUTRAL))]
-        fig.legend(handles=handles, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.0), fontsize=8.5)
+        handles.insert(2, plt.Line2D([], [], color=TEXT_2, marker="o", mfc="white", lw=2, label=L["small"]))
+        fig.legend(handles=handles, loc="upper center", ncol=4, bbox_to_anchor=(0.5, 0.0), fontsize=8.5)
     else:
         fig.text(0.01, -0.09, L["no_verdict"], fontsize=8, color=TEXT_2)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 def compare_wait_boxplots(waits: dict[str, np.ndarray], out: Path, lang: str = "fr") -> Path:
@@ -173,12 +196,12 @@ def compare_wait_boxplots(waits: dict[str, np.ndarray], out: Path, lang: str = "
 
     ticks = []
     for n in names:
-        sid, _, rest = scenario_label(n).partition(" ")
-        ticks.append(sid + "\n" + "\n".join(textwrap.wrap(rest, 11)))
+        sid, _, rest = scenario_label(n, lang).partition(" ")
+        ticks.append(sid + "\n" + "\n".join(textwrap.wrap(rest, 12, break_long_words=False)))
     ax.set_xticks(range(1, len(names) + 1), ticks, fontsize=8)
     ax.set_ylabel(L["wait_dist"])
     ax.grid(axis="x", visible=False)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 def priority_split(summaries: dict[str, pd.DataFrame], out: Path, lang: str = "fr",
@@ -199,12 +222,12 @@ def priority_split(summaries: dict[str, pd.DataFrame], out: Path, lang: str = "f
             hws = [summaries[n].loc[metric, "half_width"] for n in names]
             ax.bar(x + offset, means, width=w, color=color, label=L[key], zorder=2)
             ax.errorbar(x + offset, means, yerr=hws, fmt="none", ecolor=TEXT, elinewidth=1.1, capsize=3, zorder=3)
-        ax.set_xticks(x, [scenario_label(n) for n in names])
+        ax.set_xticks(x, [scenario_label(n, lang) for n in names])
         ax.set_title(L[title])
         ax.grid(axis="x", visible=False)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.06), fontsize=8.5)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 # --------------------------------------------------------------------------- #
@@ -225,7 +248,7 @@ def sweep_plot(results: pd.DataFrame, out: Path, lang: str = "fr",
             d = results[(results["config"] == cfg) & (results["metric"] == m)].sort_values("value")
             x = d["value"].astype(float).to_numpy()
             ax.fill_between(x, d["ci_low"], d["ci_high"], color=color, alpha=0.15, lw=0)
-            label = L.get(cfg, scenario_label(cfg))
+            label = L.get(cfg, scenario_label(cfg, lang))
             ax.plot(x, d["mean"], color=color, lw=2, marker="o", ms=5, mec="white", mew=1.2, label=label)
         ax.set_title(L[m])
         ax.set_xlabel(L.get(param, param))
@@ -234,7 +257,7 @@ def sweep_plot(results: pd.DataFrame, out: Path, lang: str = "fr",
         np.atleast_1d(axes)[0].legend(fontsize=8.5)
     n = int(results["n"].iloc[0])
     fig.text(0.01, -0.03, f"{L['ci']} ({n} {L['reps']})", fontsize=8, color=TEXT_2)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 # --------------------------------------------------------------------------- #
@@ -277,7 +300,7 @@ def validation_mmc(table: pd.DataFrame, out: Path, lang: str = "fr", metrics=("W
         ax.set_ylim(bottom=0)
     axes[0].legend(fontsize=8.5, loc="upper left")
     fig.text(0.01, -0.04, f"M/M/{c}, 1/μ = {1 / mu:g} s", fontsize=8, color=TEXT_2)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 def validation_little(little: pd.DataFrame, out: Path, lang: str = "fr") -> Path:
@@ -302,7 +325,7 @@ def validation_little(little: pd.DataFrame, out: Path, lang: str = "fr") -> Path
         ax.set_xlabel(L["lw"], fontsize=8.5)
     axes[0].set_ylabel(L["L"], fontsize=8.5)
     axes[0].legend(fontsize=8.5, loc="upper left")
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 # --------------------------------------------------------------------------- #
@@ -326,12 +349,12 @@ def markov_pi(table: pd.DataFrame, out: Path, lang: str = "fr") -> Path:
     labels = [str(i) for i in k[:-1]] + [f"≥{k[-1]}"]
     ax.set_xticks(k, labels, fontsize=7.5)
     ax.set_xlabel("k : passagers au contrôle passeport" if fr else "k: passengers in passport control")
-    ax.set_ylabel("π_k")
+    ax.set_ylabel("$\\pi_k$")
     ax.grid(axis="x", visible=False)
     a = table.attrs
-    ax.set_title((f"Loi stationnaire M/M/{a['c']}, ρ = {a['rho']}" if fr else f"Stationary distribution M/M/{a['c']}, ρ = {a['rho']}"))
+    ax.set_title((f"Loi stationnaire M/M/{a['c']}, ρ = {_num(a['rho'], 1, lang)}" if fr else f"Stationary distribution M/M/{a['c']}, ρ = {a['rho']}"))
     ax.legend(fontsize=8.5)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 def rng_planes(samples: dict[str, np.ndarray], out: Path, lang: str = "fr", n_points: int = 6000) -> Path:
@@ -355,7 +378,7 @@ def rng_planes(samples: dict[str, np.ndarray], out: Path, lang: str = "fr", n_po
     fig.suptitle(("Triplets consécutifs vus dans l'axe des plans 9x − 6y + z = entier : RANDU tombe sur 15 plans"
                   if fr else "Consecutive triples seen along the planes 9x − 6y + z = integer: RANDU lies on 15 planes"),
                  fontsize=10.5, y=0.98)
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 def rng_autocorr(acf: pd.DataFrame, n: int, out: Path, lang: str = "fr") -> Path:
@@ -364,17 +387,17 @@ def rng_autocorr(acf: pd.DataFrame, n: int, out: Path, lang: str = "fr") -> Path
     gens = list(dict.fromkeys(acf["generator"]))
     fig, ax = plt.subplots(figsize=(8, 3.4))
     band = 1.96 / np.sqrt(n)
-    ax.axhspan(-band, band, color="#ececec", zorder=0, label="±1.96/√n (95 %)")
+    ax.axhspan(-band, band, color="#ececec", zorder=0, label="±1,96/√n (95 %)" if fr else "±1.96/√n (95 %)")
     ax.axhline(0, color=TEXT_2, lw=0.8)
     for j, (gen, color) in enumerate(zip(gens, (BLUE, AQUA, ORANGE))):
         d = acf[acf["generator"] == gen]
         ax.plot(d["lag"] + (j - 1) * 0.18, d["r"], "o", ms=5, color=color, mec="white", mew=0.8,
                 label=gen.split(" (")[0])
     ax.set_xticks(range(1, 11))
-    ax.set_xlabel("décalage (lag)" if fr else "lag")
-    ax.set_ylabel("autocorrélation r_k")
+    ax.set_xlabel("décalage k" if fr else "lag")
+    ax.set_ylabel("autocorrélation $r_k$" if fr else "autocorrelation $r_k$")
     ax.legend(fontsize=8, ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.22))
-    return _save(fig, out)
+    return _save(fig, out, lang)
 
 
 def sampling_check(samples: dict[str, np.ndarray], cases: dict, out: Path, lang: str = "fr",
@@ -399,4 +422,4 @@ def sampling_check(samples: dict[str, np.ndarray], cases: dict, out: Path, lang:
         ax.set_xlabel(fr_methods.get(method, method) if fr else method, fontsize=8.5, color=TEXT_2)
         ax.set_yticks([])
     axes[0].legend(fontsize=8)
-    return _save(fig, out)
+    return _save(fig, out, lang)

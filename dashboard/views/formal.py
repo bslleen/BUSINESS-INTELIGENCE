@@ -26,11 +26,6 @@ TRANSITIONS = {           # name -> (fr, en)
     "pick": ("Récupérer un bagage", "Pick up a bag"),
     "exit": ("Sortir", "Leave"),
 }
-PLACES_FR = {"P_hold": "soute", "P_cart": "chariot", "P_transit": "transit", "P_hall": "salle", "P_belt": "tapis",
-             "P_picked": "récupérés", "P_pax_passport": "passager\nau passeport", "P_pax_walk": "passager\nen marche",
-             "P_pax_waiting": "passager\nau tapis", "P_exit": "sorti", "R_agents": "agents\nlibres",
-             "R_carts": "chariots\nlibres", "R_loaders": "bagagistes\nlibres", "R_booths": "guichets\nlibres",
-             "R_belt_free": "places libres\nau tapis"}
 
 
 # ------------------------------------------------------------------ automata --
@@ -40,11 +35,12 @@ def _automata() -> None:
              "flight": t("Vol", "Flight"), "loader": t("Bagagiste", "Belt loader")}
     key = st.radio(t("Automate", "State machine"), list(names), format_func=names.get, horizontal=True)
     fsm = MACHINES[key]
+    word = lambda w: diagrams.fsm_word(w, ui.lang())
     left, right = st.columns([2, 3])
     with left:
-        table = pd.DataFrame([{t("État", "State"): x.source, t("Événement", "Event"): x.event, t("Condition", "Guard"): x.guard or "",
-                               t("État suivant", "Next state"): x.target} for x in fsm.transitions])
-        ui.show_graph(diagrams.fsm_diagram(fsm, names[key], "TB"), f"fsm {key}", table, width="content")
+        table = pd.DataFrame([{t("État", "State"): word(x.source), t("Événement", "Event"): word(x.event),
+                               t("Condition", "Guard"): word(x.guard or ""), t("État suivant", "Next state"): word(x.target)} for x in fsm.transitions])
+        ui.show_graph(diagrams.fsm_diagram(fsm, names[key], "TB", ui.lang()), f"fsm {key}", table, width="content")
     with right:
         st.subheader(t("Table de transition", "Transition table"))
         st.dataframe(table, hide_index=True, width="stretch",
@@ -64,19 +60,15 @@ def _automata() -> None:
 def petri_graph(net: PetriNet, marking: tuple):
     """The net with the tokens of ``marking``; transitions that can fire are green."""
     tokens = dict(zip(net.places, marking))
-    g = diagrams.petri_diagram(replace(net, initial=tokens), "")
+    g = diagrams.petri_diagram(replace(net, initial=tokens), "", ui.lang())
     # Streamlit fixes the text size inside a diagram, so compact shapes are what makes the text readable.
     g.attr(label="", ranksep="0.15", nodesep="0.15", pad="0.05")
     for p in net.places:
         g.node(p, width="0.85", fontsize="10")
     for name in net.transitions:
-        g.node(f"t_{name}", name, fontsize="10", width="0.5", margin="0.05,0.04")
-    if ui.lang() == "fr":
-        for p, name in PLACES_FR.items():
-            dots = diagrams._tokens(tokens[p])
-            g.node(p, f"{name}\n{dots}" if dots else name)
+        g.node(f"t_{name}", fontsize="10", width="0.5", margin="0.05,0.04")
     for name in net.enabled(marking):
-        g.node(f"t_{name}", name, fillcolor=ENABLED, color=ENABLED)
+        g.node(f"t_{name}", fillcolor=ENABLED, color=ENABLED)
     return g
 
 
@@ -121,7 +113,7 @@ def _player() -> None:
         columns = st.columns(4)
         for i, (name, label) in enumerate(TRANSITIONS.items()):
             columns[i % 4].button(t(*label), key=f"fire_{name}", disabled=name not in enabled, on_click=fire, args=(name,),
-                                  width="stretch", help=name)
+                                  width="stretch", help=diagrams.transition_name(name, ui.lang()))
         c1, c2, c3, c4 = st.columns(4)
         c1.button(t("Annuler", "Undo"), disabled=not path, width="stretch", icon=":material/undo:",
                   on_click=lambda: state.update(petri_path=path[:-1]))
@@ -144,11 +136,11 @@ def _player() -> None:
                          "Final marking: the passenger left with every bag. No transition can fire; this is the net's only "
                          "dead marking, and it is the intended one."))
         elif marking[net.places.index("P_belt")] and not marking[net.places.index("P_pax_waiting")]:
-            st.info(t("Un bagage est sur le tapis mais « pick » est bloquée : il faut aussi que le passager soit là "
+            st.info(t("Un bagage est sur le tapis mais « prendre » est bloquée : il faut aussi que le passager soit là "
                       "(synchronisation).", "A bag is on the belt but `pick` is blocked: the passenger must be there too "
                       "(synchronization)."))
     if path:
-        st.caption("M0 " + " ".join(f"→ {name} → M{number[m]}" for name, m in zip(path, markings[1:])))
+        st.caption("M0 " + " ".join(f"→ {diagrams.transition_name(name, ui.lang())} → M{number[m]}" for name, m in zip(path, markings[1:])))
 
     st.subheader(t("Propriétés du réseau", "Properties of the net"))
     yes = lambda x: t("oui", "yes") if x else t("non", "no")
@@ -167,7 +159,7 @@ def _player() -> None:
                  width="stretch")
     if len(rg.markings) <= 60:
         with st.expander(t(f"Graphe des marquages accessibles ({len(rg.markings)})", f"Reachability graph ({len(rg.markings)})")):
-            ui.show_graph(diagrams.reachability_diagram(rg, "", next(iter(rg.dead_markings()), None)), "petri reachability")
+            ui.show_graph(diagrams.reachability_diagram(rg, "", next(iter(rg.dead_markings()), None), ui.lang()), "petri reachability")
 
 
 # -------------------------------------------------------------------- markov --

@@ -153,6 +153,29 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    """report/rapport.md, .pdf and .docx, with every number read from the result files."""
+    from .report import ReportError, write_report
+
+    try:
+        files = write_report(Path(args.results), Path(args.out))
+    except ReportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except ImportError as exc:
+        print(f"error: 'baggage report' needs the report extra: pip install -e \".[report]\" ({exc})", file=sys.stderr)
+        return 1
+    print("files:\n  " + "\n  ".join(str(f) for f in files))
+    return 0
+
+
+def cmd_all(args: argparse.Namespace) -> int:
+    """Regenerate every table, figure, video and the report."""
+    from .pipeline import run_all
+
+    return run_all(videos=not args.skip_videos)
+
+
 def cmd_sample(args: argparse.Namespace) -> int:
     """Draw from a distribution string and compare sample vs theoretical moments."""
     dist = parse_distribution(args.spec)
@@ -235,6 +258,16 @@ def build_parser() -> argparse.ArgumentParser:
     # the engine itself never imports pygame.
     sub.add_parser("viz", help="animated replay of a trace (pygame); see `baggage viz --help`", add_help=False)
     sub.add_parser("video", help="export a replay to MP4 (1080p); see `baggage video --help`", add_help=False)
+    sub.add_parser("stills", help="replay screenshots and the README GIF; see `baggage stills --help`", add_help=False)
+
+    p = sub.add_parser("report", help="build report/rapport.md, .pdf and .docx from the saved results")
+    p.add_argument("--results", default="outputs", help="folder of the results (default outputs/)")
+    p.add_argument("--out", default="report", help="output folder; it must hold figures/ (default report/)")
+    p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("all", help="regenerate everything: tables, figures, videos and report")
+    p.add_argument("--skip-videos", action="store_true", help="do not export the three MP4 files (the slowest step)")
+    p.set_defaults(func=cmd_all)
 
     p = sub.add_parser("formal", help="state machines on every trace, Petri net, Markov chain, diagrams")
     p.add_argument("--reps", type=int, default=40, help="replications per scenario (default 40)")
@@ -276,14 +309,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] in (["viz"], ["video"]):
+    if argv[:1] in (["viz"], ["video"], ["stills"]):
         try:
             if argv[0] == "viz":
                 from viz.app import main as viz_main
             else:
                 import imageio_ffmpeg  # noqa: F401  (part of the viz extra)
+                import pygame  # noqa: F401
 
-                from viz.video import main as viz_main
+                if argv[0] == "video":
+                    from viz.video import main as viz_main
+                else:
+                    from viz.stills import main as viz_main
         except ImportError as exc:
             print(f"error: 'baggage {argv[0]}' needs the viz extra: pip install -e \".[viz]\" ({exc})", file=sys.stderr)
             return 1

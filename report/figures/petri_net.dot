@@ -1,64 +1,71 @@
 digraph petri {
-	bgcolor=white fontname=Helvetica fontsize=14 label="Réseau de Petri : 1 passager, 2 bagages
-(cercles bleus : places du flux ; pointillés orange : ressources)" labelloc=t nodesep=0.45 pad=0.3 rankdir=LR ranksep=0.6
+	bgcolor=white fontname=Helvetica fontsize=14 label="" labelloc=t nodesep=0.2 pad=0.1 rankdir=LR ranksep=0.2
 	node [color="#9c9c9c" fontcolor="#191919" fontname=Helvetica fontsize=11]
 	edge [arrowsize=0.7 color="#666666" fontcolor="#666666" fontname=Helvetica fontsize=9.5]
-	P_hold [label="hold
-●●" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_cart [label=cart color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_transit [label=transit color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_hall [label=hall color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_belt [label=belt color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_picked [label=picked color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_pax_passport [label="pax passport
-●" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_pax_walk [label="pax walk" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_pax_waiting [label="pax waiting" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
-	P_exit [label=exit color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=1.05]
+	P_hold [label="soute
+●●" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_cart [label=chariot color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_transit [label="en route" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_hall [label=salle color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_belt [label=tapis color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_picked [label="récupérés" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_pax_passport [label="passager
+au passeport
+●" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_pax_walk [label="passager
+en marche" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_pax_waiting [label="passager
+au tapis" color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
+	P_exit [label=sorti color="#257de0" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=solid width=0.95]
 	R_agents [label="agents
-●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=1.05]
-	R_carts [label="carts
-●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=1.05]
-	R_loaders [label="loaders
-●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=1.05]
-	R_booths [label="booths
-●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=1.05]
-	R_belt_free [label="belt free
-●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=1.05]
-	t_unload [label=unload color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+libres
+●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=0.95]
+	R_carts [label="chariots
+libres
+●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=0.95]
+	R_loaders [label="bagagistes
+libres
+●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=0.95]
+	R_booths [label="guichets
+libres
+●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=0.95]
+	R_belt_free [label="places libres
+au tapis
+●" color="#f47230" fixedsize=true fontsize=9.5 penwidth=1.6 shape=circle style=dashed width=0.95]
+	t_unload [label="décharger" color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_hold -> t_unload [label="" color="#666666" style=solid]
 	R_agents -> t_unload [label="" color="#f47230" style=dashed]
 	t_unload -> P_cart [label="" color="#666666" style=solid]
 	t_unload -> R_agents [label="" color="#f47230" style=dashed]
-	t_dispatch [label=dispatch color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+	t_dispatch [label="départ" color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_cart -> t_dispatch [label="" color="#666666" style=solid]
 	R_carts -> t_dispatch [label="" color="#f47230" style=dashed]
 	t_dispatch -> P_transit [label="" color="#666666" style=solid]
-	t_arrive_hall [label=arrive_hall color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+	t_arrive_hall [label="arrivée" color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_transit -> t_arrive_hall [label="" color="#666666" style=solid]
 	t_arrive_hall -> P_hall [label="" color="#666666" style=solid]
 	t_arrive_hall -> R_carts [label="" color="#f47230" style=dashed]
-	t_load_belt [label=load_belt color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+	t_load_belt [label=poser color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_hall -> t_load_belt [label="" color="#666666" style=solid]
 	R_loaders -> t_load_belt [label="" color="#f47230" style=dashed]
 	R_belt_free -> t_load_belt [label="" color="#f47230" style=dashed]
 	t_load_belt -> P_belt [label="" color="#666666" style=solid]
 	t_load_belt -> R_loaders [label="" color="#f47230" style=dashed]
-	t_passport_service [label=passport_service color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+	t_passport_service [label="contrôler" color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_pax_passport -> t_passport_service [label="" color="#666666" style=solid]
 	R_booths -> t_passport_service [label="" color="#f47230" style=dashed]
 	t_passport_service -> P_pax_walk [label="" color="#666666" style=solid]
 	t_passport_service -> R_booths [label="" color="#f47230" style=dashed]
-	t_walk_to_belt [label=walk_to_belt color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+	t_walk_to_belt [label=marcher color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_pax_walk -> t_walk_to_belt [label="" color="#666666" style=solid]
 	t_walk_to_belt -> P_pax_waiting [label="" color="#666666" style=solid]
-	t_pick [label=pick color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+	t_pick [label=prendre color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_belt -> t_pick [label="" color="#666666" style=solid]
 	P_pax_waiting -> t_pick [label="" color="#666666" style=solid]
 	t_pick -> P_picked [label="" color="#666666" style=solid]
 	t_pick -> P_pax_waiting [label="" color="#666666" style=solid]
 	t_pick -> R_belt_free [label="" color="#f47230" style=dashed]
-	t_exit [label=exit color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 shape=box style=filled width=0.9]
+	t_exit [label=sortir color="#191919" fillcolor="#191919" fontcolor=white fontsize=10 height=0.3 margin="0.06,0.04" shape=box style=filled width=0.6]
 	P_pax_waiting -> t_exit [label="" color="#666666" style=solid]
 	P_picked -> t_exit [label=2 color="#666666" style=solid]
 	t_exit -> P_exit [label="" color="#666666" style=solid]

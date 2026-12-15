@@ -186,17 +186,14 @@ def run_formal(reps: int, jobs: int, out_dir: Path, fig_dir: Path | None, n_cust
                                (CART, "Automate du chariot" if fr else "Cart state machine"),
                                (FLIGHT, "Automate du vol" if fr else "Flight state machine"),
                                (LOADER, "Automate du bagagiste (chargement du tapis)" if fr else "Belt loader")]:
-            rankdir = "TB"      # vertical: labels sit beside the edges, never on them
-            files += diagrams.save(diagrams.fsm_diagram(machine, title, rankdir), fig_dir, f"fsm_{machine.name}")
-        files += diagrams.save(diagrams.petri_diagram(net, "Réseau de Petri : 1 passager, 2 bagages" if fr
-                                                      else "Petri net: 1 passenger, 2 bags"), fig_dir, "petri_net")
+            # vertical: labels sit beside the edges, never on them
+            files += diagrams.save(diagrams.fsm_diagram(machine, title, "TB", base.lang), fig_dir, f"fsm_{machine.name}")
+        files += diagrams.save(diagrams.petri_diagram(net, "", base.lang), fig_dir, "petri_net")
         final = [i for i, mk in enumerate(g.markings) if net.as_dict(mk) == final_marking(net, 2)][0]
-        files += diagrams.save(diagrams.reachability_diagram(
-            g, (f"Graphe des marquages accessibles ({len(g.markings)} marquages)" if fr
-                else f"Reachability graph ({len(g.markings)} markings)"), final), fig_dir, "petri_reachability")
-        files += diagrams.save(diagrams.markov_diagram(c, 9, ("Chaîne de Markov M/M/6 du contrôle passeport\n(orange : les 6 guichets sont occupés, k ≥ 6)" if fr
-                                                              else "M/M/6 Markov chain of passport control\n(orange: all 6 booths busy, k ≥ 6)")),
-                               fig_dir, "markov_chain")
+        files += diagrams.save(diagrams.reachability_diagram(g, "", final, base.lang), fig_dir, "petri_reachability")
+        files += diagrams.save(diagrams.markov_diagram(c, 9), fig_dir, "markov_chain")
+        files += diagrams.save(diagrams.flow_diagram(base.lang), fig_dir, "process_flow")
+        files += diagrams.save(diagrams.architecture_diagram(base.lang), fig_dir, "architecture")
         files.append(figures.markov_pi(markov, fig_dir / "markov_pi.png", base.lang))
     result.files = files
     return result

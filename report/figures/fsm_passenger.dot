@@ -3,26 +3,26 @@ digraph passenger {
 	node [color="#9c9c9c" fontcolor="#191919" fontname=Helvetica fontsize=11]
 	edge [arrowsize=0.7 color="#666666" fontcolor="#666666" fontname=Helvetica fontsize=9.5]
 	__start [label="" color="#191919" shape=point width=0.12]
-	ON_BOARD [label="ON BOARD" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	WALKING_TO_PASSPORT [label="WALKING TO PASSPORT" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	IN_QUEUE [label="IN QUEUE" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	AT_BOOTH [label="AT BOOTH" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	WALKING_TO_CAROUSEL [label="WALKING TO CAROUSEL" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	WAITING_BAGS [label="WAITING BAGS" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	EXITED [label=EXITED color="#00b894" fillcolor="#d7f5ec" penwidth=1.4 peripheries=2 shape=box style="rounded,filled"]
-	ALL_BAGS [label="ALL BAGS" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	ON_BOARD [label="À BORD" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	WALKING_TO_PASSPORT [label="MARCHE VERS LE PASSEPORT" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	IN_QUEUE [label="DANS LA FILE" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	AT_BOOTH [label="AU GUICHET" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	WALKING_TO_CAROUSEL [label="MARCHE VERS LE TAPIS" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	WAITING_BAGS [label="ATTEND SES BAGAGES" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	EXITED [label=SORTI color="#00b894" fillcolor="#d7f5ec" penwidth=1.4 peripheries=2 shape=box style="rounded,filled"]
+	ALL_BAGS [label="A TOUS SES BAGAGES" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
 	__start -> ON_BOARD
-	ON_BOARD -> WALKING_TO_PASSPORT [label=deplaned]
-	WALKING_TO_PASSPORT -> IN_QUEUE [label=arrive_passport_queue]
-	IN_QUEUE -> AT_BOOTH [label=start_passport]
-	AT_BOOTH -> WALKING_TO_CAROUSEL [label=end_passport]
-	WALKING_TO_CAROUSEL -> WAITING_BAGS [label="arrive_carousel
-[n_bags > 0]"]
-	WALKING_TO_CAROUSEL -> EXITED [label="exit
-[n_bags = 0]"]
-	WAITING_BAGS -> WAITING_BAGS [label="pick
-[remaining > 1]"]
-	WAITING_BAGS -> ALL_BAGS [label="pick
-[remaining = 1]"]
-	ALL_BAGS -> EXITED [label=exit]
+	ON_BOARD -> WALKING_TO_PASSPORT [label="débarque"]
+	WALKING_TO_PASSPORT -> IN_QUEUE [label="arrive à la file"]
+	IN_QUEUE -> AT_BOOTH [label="début du contrôle"]
+	AT_BOOTH -> WALKING_TO_CAROUSEL [label="fin du contrôle"]
+	WALKING_TO_CAROUSEL -> WAITING_BAGS [label="arrive au tapis
+[bagages > 0]"]
+	WALKING_TO_CAROUSEL -> EXITED [label="sort
+[bagages = 0]"]
+	WAITING_BAGS -> WAITING_BAGS [label="prend un bagage
+[reste > 1]"]
+	WAITING_BAGS -> ALL_BAGS [label="prend un bagage
+[reste = 1]"]
+	ALL_BAGS -> EXITED [label=sort]
 }

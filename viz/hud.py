@@ -6,7 +6,10 @@ from __future__ import annotations
 import numpy as np
 import pygame
 
+from baggage.names import scenario_label
+
 from .interpolate import Frame, Scene
+from .labels import one_decimal
 from .render import (AMBER, BORDER, FLIGHT, GOLD, GREEN, HEAT, MUTED, PANEL, PAX_QUEUE, PAX_WALK, RED, TEXT,
                      TITLE, aa_circle, blit_text, hexblend, small_caps)
 
@@ -101,7 +104,7 @@ class Hud:
         blit_text(surf, f, L["title"], (x0, y), 17, TEXT, bold=True)
         y += 22
         meta = self.scene.trace.meta
-        blit_text(surf, f, f"{meta['scenario']} · seed {meta['seed']}", (x0, y), 11, MUTED)
+        blit_text(surf, f, f"{scenario_label(meta['scenario'], meta['config']['lang'])} · {L['seed']} {meta['seed']}", (x0, y), 11, MUTED)
         y += 22
 
         blit_text(surf, f, fmt_clock(fr.t), (x0, y), 24, TEXT, bold=True)
@@ -162,7 +165,7 @@ class Hud:
                 if fr.t >= tt:
                     mins = (tt - on) / 60
                     col = GREEN if mins <= target else RED
-                    txt = f"{mins:.1f} min (≤ {target:g})"
+                    txt = f"{one_decimal(mins, self.scene.lang)} min (≤ {target:g})"
                 else:
                     col, txt = MUTED, "—"
                 blit_text(surf, f, label, (x0 + 16, y), 11, MUTED)

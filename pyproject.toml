@@ -23,8 +23,9 @@ dependencies = [
 viz = ["pygame-ce>=2.4", "imageio[ffmpeg]>=2.33"]
 dashboard = ["streamlit>=1.30", "plotly>=5.18", "kaleido>=1.0", "graphviz>=0.20"]   # kaleido: PNG/SVG export, needs Chrome
 formal = ["graphviz>=0.20"]   # also needs the system binary: `brew install graphviz`
+report = ["typst>=0.13", "pypandoc_binary>=1.13", "python-docx>=1.1"]   # pandoc and Typst come with them, no LaTeX
 dev = ["pytest>=7.4"]
-all = ["baggage-sim[viz,dashboard,formal,dev]"]
+all = ["baggage-sim[viz,dashboard,formal,report,dev]"]
 
 [project.scripts]
 baggage = "baggage.cli:main"

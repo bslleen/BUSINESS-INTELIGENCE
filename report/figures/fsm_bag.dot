@@ -3,21 +3,21 @@ digraph bag {
 	node [color="#9c9c9c" fontcolor="#191919" fontname=Helvetica fontsize=11]
 	edge [arrowsize=0.7 color="#666666" fontcolor="#666666" fontname=Helvetica fontsize=9.5]
 	__start [label="" color="#191919" shape=point width=0.12]
-	IN_HOLD [label="IN HOLD" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	ON_GROUND [label="ON GROUND" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	ON_CART [label="ON CART" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	IN_TRANSIT [label="IN TRANSIT" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	IN_HALL [label="IN HALL" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	ON_BELT [label="ON BELT" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
-	PICKED [label=PICKED color="#00b894" fillcolor="#d7f5ec" penwidth=1.4 peripheries=2 shape=box style="rounded,filled"]
+	IN_HOLD [label="EN SOUTE" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	ON_GROUND [label="AU SOL" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	ON_CART [label="SUR CHARIOT" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	IN_TRANSIT [label="EN ROUTE" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	IN_HALL [label="EN SALLE" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	ON_BELT [label="SUR LE TAPIS" color="#257de0" fillcolor="#eaf2fc" penwidth=1.4 peripheries=1 shape=box style="rounded,filled"]
+	PICKED [label="RÉCUPÉRÉ" color="#00b894" fillcolor="#d7f5ec" penwidth=1.4 peripheries=2 shape=box style="rounded,filled"]
 	__start -> IN_HOLD
-	IN_HOLD -> ON_GROUND [label=unloaded]
-	ON_GROUND -> ON_CART [label=on_cart]
-	ON_CART -> IN_TRANSIT [label=cart_depart]
-	IN_TRANSIT -> IN_HALL [label=arrive_hall]
-	IN_HALL -> ON_BELT [label=on_belt]
-	ON_BELT -> ON_BELT [label="missed
-[owner present, no grab]"]
-	ON_BELT -> PICKED [label="picked
-[owner present, grab]"]
+	IN_HOLD -> ON_GROUND [label="déchargé"]
+	ON_GROUND -> ON_CART [label="mis sur chariot"]
+	ON_CART -> IN_TRANSIT [label="départ du chariot"]
+	IN_TRANSIT -> IN_HALL [label="arrive en salle"]
+	IN_HALL -> ON_BELT [label="posé sur le tapis"]
+	ON_BELT -> ON_BELT [label="manqué
+[propriétaire présent, raté]"]
+	ON_BELT -> PICKED [label="pris
+[propriétaire présent, saisi]"]
 }

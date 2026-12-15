@@ -20,6 +20,7 @@ import pandas as pd
 
 from baggage.trace import Trace
 
+from .labels import one_decimal
 from .layout import Layout, Polyline, smoothstep
 
 EXIT_WALK_S = 45.0          # visual: time to walk from the belt to the exit after the last bag
@@ -417,7 +418,7 @@ class Scene:
         if np.isfinite(self.p_start[i]):
             wait = self.p_start[i] - self.p_q[i]
             rows.append((self.p_start[i], (f"guichet {self.p_booth[i] + 1}" if fr else f"booth {self.p_booth[i] + 1}"),
-                         (f"après {wait / 60:.1f} min de file" if fr else f"after {wait / 60:.1f} min in line")))
+                         (f"après {one_decimal(wait / 60, 'fr')} min de file" if fr else f"after {wait / 60:.1f} min in line")))
             rows.append((self.p_end[i], "passeport terminé" if fr else "passport done", ""))
         if self.p_nbags[i] > 0:
             rows.append((self.p_car[i], "arrive au tapis" if fr else "reaches the belt", ""))
@@ -433,7 +434,7 @@ class Scene:
             detail = ""
             if self.p_nbags[i] > 0 and np.isfinite(self.p_car[i]):
                 w = self.p_exit[i] - self.p_car[i]
-                detail = (f"attente au tapis {w / 60:.1f} min" if fr else f"waited {w / 60:.1f} min at the belt")
+                detail = (f"attente au tapis {one_decimal(w / 60, 'fr')} min" if fr else f"waited {w / 60:.1f} min at the belt")
             rows.append((self.p_exit[i], "sortie" if fr else "exit", detail))
         return sorted(((float(t), a, b) for t, a, b in rows if np.isfinite(t)), key=lambda r: r[0])
 

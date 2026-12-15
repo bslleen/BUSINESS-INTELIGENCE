@@ -11,7 +11,7 @@ import pygame.gfxdraw as gfx
 from scipy.ndimage import gaussian_filter
 
 from .interpolate import Frame, Scene
-from .labels import labels
+from .labels import labels, one_decimal
 
 # Dark theme (PLAN.md §6.2)
 BG = (15, 23, 42)
@@ -157,7 +157,7 @@ class Renderer:
             blit_text(surf, f, L["belt"].format(n=cid), (st.cx, st.cy - 28), 15, TEXT, bold=True, anchor="center")
 
     def _arrival_label(self, surf, fl, cx, cy, mins):
-        txt = (f"{fl['id']} : arrivée dans {mins:.1f} min" if self.scene.lang == "fr"
+        txt = (f"{fl['id']} : arrivée dans {one_decimal(mins, 'fr')} min" if self.scene.lang == "fr"
                else f"{fl['id']}: arrives in {mins:.1f} min")
         blit_text(surf, self.fonts, txt, (cx, cy), 13, MUTED, anchor="center")
 

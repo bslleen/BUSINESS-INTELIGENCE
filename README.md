@@ -1,60 +1,84 @@
 # baggage-sim
 
-Discrete-event simulation (SimPy) of an airport baggage claim, from aircraft
-on-blocks to the passenger leaving with their bags. Project for the
-*Modélisation et simulation* module. The full design is in [PLAN.md](PLAN.md).
+![Animated baseline: passengers and bags meet at the carousel](report/figures/demo_baseline.gif)
 
-**Research question:** which operational changes (staff, carts, priority
-handling, carousel allocation, passport capacity) reduce average and
-worst-case waiting time at baggage claim, and by how much?
+Discrete-event simulation (SimPy) of an airport baggage claim, from the aircraft's
+arrival to the passenger leaving with their bags. Project for the *Modélisation et
+simulation* module, Université 8 Mai 1945 Guelma.
+
+**Question:** which changes (staff, carts, priority handling, carousels, passport
+booths) reduce the wait at baggage claim, and by how much?
+
+**Report (French):** [PDF](report/rapport.pdf) · [Word](report/rapport.docx) · [Markdown](report/rapport.md)
+&nbsp; **Videos:** [release v0.7-videos](https://github.com/bslleen/BUSINESS-INTELIGENCE/releases/tag/v0.7-videos)
+&nbsp; **Design:** [PLAN.md](PLAN.md)
+
+## Findings
+
+Averages over 40 paired replications per scenario. Baseline wait at the carousel: 3.71 min.
+
+1. **More ramp agents help, less and less:** 3 → 5 agents cut the wait by 0.44 min; from the 5th on, each adds under 15 s.
+2. **Unloading priority bags first is a good trade:** priority passengers wait 3.56 min less, the others 0.11 min more.
+3. **Bigger and more carts do not change the average wait:** the first bag comes 1.00 min later, the last 1.59 min earlier.
+4. **Passport paradox:** 6 → 8 booths make the carousel wait 0.41 min longer, but the whole trip 1.82 min shorter.
+5. **Open a second carousel when two flights land 6 min apart or less;** from 8 min on, one is enough.
+6. **The bottleneck is unloading the aircraft,** not loading the belt: a third belt loader saves only 0.12 min.
 
 ## Install
 
-Python 3.11 or newer.
+Python 3.11 or newer, and Graphviz for the diagrams.
 
 ```bash
+git clone https://github.com/bslleen/BUSINESS-INTELIGENCE.git baggage-sim
 cd baggage-sim
+brew install graphviz            # Linux: sudo apt install graphviz
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"          # engine + tests
-pip install -e ".[viz]"          # pygame-ce, for `baggage viz`
-pip install -e ".[dashboard]"    # streamlit, plotly, for the dashboard
+pip install -e ".[all]"          # engine, animation, dashboard, report, tests
 ```
 
-## Usage
+## Run
+
+```bash
+baggage all                                      # everything below: tables, figures, 3 videos, report (TIME)
+baggage all --skip-videos                        # the same without the videos (about 1.5 min)
+pytest                                           # the tests
+streamlit run dashboard/streamlit_app.py         # dashboard, http://localhost:8501
+baggage viz --trace outputs/baseline_seed1.parquet   # animated replay (after `baggage run`)
+```
+
+`baggage all` writes the tables to `outputs/`, the figures to `report/figures/`, the
+videos to `outputs/videos/` and the report to `report/rapport.{md,pdf,docx}`. Seeds are
+fixed, so the numbers are the same on every run. The report takes every result from the
+generated files. To put your name on it, edit the `author` line of
+`report/rapport.template.md`, then run `baggage report`.
+
+One step at a time:
 
 ```bash
 baggage run                                      # baseline, seed from the config -> outputs/
 baggage run --config configs/scenarios/s6_fast_passport.yaml --seed 3
-baggage run --format json                        # JSON trace instead of Parquet
-baggage compare                                  # baseline + all scenarios, 40 replications each (~15 s)
-baggage sweep                                    # every sensitivity sweep, 40 replications (~1 min)
-baggage findings                                 # outputs/compare/findings.md: the 6 main conclusions
-baggage validate                                 # vérification + validation report (~8 s)
-baggage formal                                   # state machines on every trace, Petri net, Markov chain, diagrams (~6 s)
-baggage rngtest                                  # PCG64 vs MINSTD vs RANDU, sampling checks (~3 s)
-baggage sweep --preset flight_gap                # just one preset
+baggage compare                                  # baseline + all scenarios, 40 replications each
+baggage sweep                                    # every sensitivity sweep (--preset flight_gap for one)
 baggage sweep --param ramp.agents --values 2 4 8 # a custom sweep
-baggage viz --trace outputs/baseline_seed1.parquet   # animated replay (needs the viz extra)
-baggage viz --trace outputs/baseline_seed1.parquet --screenshot 630 850 --out outputs/viz
-baggage viz --trace outputs/baseline_seed1.parquet --screenshot 1100 --select P0024 --heatmap --flight 1
+baggage findings                                 # outputs/compare/findings.md: the 6 conclusions
+baggage validate                                 # vérification + validation report
+baggage formal                                   # state machines on every trace, Petri net, Markov chain
+baggage rngtest                                  # PCG64 vs MINSTD vs RANDU, sampling checks
+baggage stills                                   # screenshots and the GIF above (seed-1 runs of s0, s4, s5, s6 first)
+baggage report                                   # the report, from the saved results
 baggage viz --compare A.parquet B.parquet        # split screen, one shared clock
-baggage video --trace T.parquet --out v.mp4      # MP4, 1080p 30 fps, 80 s (--duration / --speed)
-baggage video --compare A.parquet B.parquet --out v.mp4
-streamlit run dashboard/streamlit_app.py         # dashboard, http://localhost:8501
-baggage --help                                   # list all commands
-baggage config configs/baseline.yaml             # validate + print a config
-baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # scenario merged onto baseline
-baggage sample "tri(3, 4, 6)"                    # sample a distribution, compare with theory
-baggage sample "norm(300, 90, min=60)" --n 50000 --show 5
-pytest                                           # run the tests
+baggage video --trace T.parquet --out v.mp4      # MP4, 1080p, 80 s (or --compare A B)
+baggage config configs/scenarios/s4_two_flights_same_belt.yaml   # validate + print a config
+baggage sample "norm(300, 90, min=60)" --n 50000 # sample a distribution, compare with theory
+baggage --help                                   # every command
 ```
 
 ### Config files
 
 - `configs/baseline.yaml` is the reference case (s0). Every parameter has a
   comment giving its source (`[TYPICAL]` or `[ASSUMPTION]`).
-- `configs/scenarios/s1…s8` only list what changes, and start with
+- `configs/scenarios/s1…s9` only list what changes, and start with
   `extends: ../baseline.yaml`. Mappings are merged key by key; **lists
   (flights, carousels) replace the baseline list entirely**.
 - Distributions are strings: `const(x)`, `unif(a,b)`, `exp(mean)`,
@@ -83,7 +107,7 @@ pytest                                           # run the tests
 | 6 | Visualization polish (charts, click, heatmap, flight highlight) | ✅ done |
 | 7 | Split-screen and video export | ✅ done |
 | 8 | Streamlit dashboard | ✅ done |
-| 9 | Report and final package | ⏳ next |
+| 9 | Report and final package | ✅ done |
 
 **Phase 0 added:** `pyproject.toml` (core dependencies plus extras `viz`,
 `dashboard`, `formal`, `dev`), the `src/baggage` package, the `baggage` CLI
@@ -302,26 +326,7 @@ Each comparison video shows the run whose difference in carousel wait is
 closest to the 40-run mean (`baggage representative`): run 24 for s4 vs s5,
 run 22 for s0 vs s6.
 
-**Videos:** [release v0.7-videos](https://github.com/bslleen/BUSINESS-INTELIGENCE/releases/tag/v0.7-videos)
-
-To make them again (needs `baggage compare`, `sweep` and `findings` first):
-
-```bash
-S=configs/scenarios; V=outputs/videos
-baggage run                                                    # seed 1
-baggage video --trace outputs/baseline_seed1.parquet --out $V/demo_baseline.mp4
-
-baggage representative s4_two_flights_same_belt s5_two_flights_two_belts      # -> seed 24
-baggage run --seed 24 --config $S/s4_two_flights_same_belt.yaml
-baggage run --seed 24 --config $S/s5_two_flights_two_belts.yaml
-baggage video --compare outputs/s4_two_flights_same_belt_seed24.parquet outputs/s5_two_flights_two_belts_seed24.parquet \
-  --duration 85 --out $V/compare_s4_s5.mp4
-
-baggage representative baseline s6_fast_passport                              # -> seed 22
-baggage run --seed 22
-baggage run --seed 22 --config $S/s6_fast_passport.yaml
-baggage video --compare outputs/baseline_seed22.parquet outputs/s6_fast_passport_seed22.parquet --out $V/compare_s0_s6.mp4
-```
+`baggage all` makes the three videos again, in `outputs/videos/`.
 
 **Phase 8 added** (PLAN.md §9, notes in §9b): `streamlit run dashboard/streamlit_app.py`
 
@@ -341,3 +346,14 @@ baggage video --compare outputs/baseline_seed22.parquet outputs/s6_fast_passport
   Google Chrome (charts) and Graphviz (diagrams).
 - Tests: `tests/test_dashboard.py` opens every page and tab, in French and
   English, and runs every scenario.
+
+**Phase 9 added** (PLAN.md §10, notes in §10b):
+
+- `report/rapport.template.md`: the French report. Results are references such as
+  `{{diff 1 | Last bag}}`, filled by `src/baggage/report.py` from the generated files.
+  The build stops if a reference is missing or if a conclusion changes sides.
+- `baggage report`: Markdown → PDF (pandoc + Typst, no LaTeX) and Word
+  (`report_docx.py`). Both tools are installed by pip.
+- `baggage all` (`pipeline.py`) and `baggage stills` (`viz/stills.py`).
+- Every figure and screenshot of the report is now in French, with decimal commas.
+- Tests: `tests/test_report.py`.

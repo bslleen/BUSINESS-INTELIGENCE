@@ -1,6 +1,5 @@
 digraph markov {
-	bgcolor=white fontname=Helvetica fontsize=14 label="Chaîne de Markov M/M/6 du contrôle passeport
-(orange : les 6 guichets sont occupés, k ≥ 6)" labelloc=t nodesep=0.5 pad=0.3 rankdir=LR ranksep=0.45
+	bgcolor=white fontname=Helvetica fontsize=14 label="" labelloc=t nodesep=0.5 pad=0.3 rankdir=LR ranksep=0.45
 	node [color="#9c9c9c" fontcolor="#191919" fontname=Helvetica fontsize=11]
 	edge [arrowsize=0.7 color="#666666" fontcolor="#666666" fontname=Helvetica fontsize=9.5]
 	0 [label=0 color="#257de0" fillcolor="#eaf2fc" fixedsize=true penwidth=1.5 shape=circle style=filled width=0.5]

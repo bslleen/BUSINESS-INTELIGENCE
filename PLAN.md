@@ -583,6 +583,15 @@ Write the report in French by default, using the course's terms. Its structure f
 
 UI labels in the viz and dashboard can be switched with `lang: fr|en` in the config. Default: fr.
 
+### 10b. Implementation notes (Phase 9)
+
+- `report/rapport.template.md` holds the French text. Every result is a reference to a generated file (`findings.md`, `comparison.md`, `validation.md`, `formal.md`, `rngtest.md`) or to a config. `baggage report` fills it and writes `report/rapport.md`, `.pdf` and `.docx`.
+- The build stops if a reference matches nothing, or if a conclusion in `findings.md` no longer says what the French text says.
+- PDF: pandoc, then Typst. Both are pip packages, so LaTeX is not needed. Word: pandoc, then python-docx for the title page, the table style and the contents.
+- The Word contents list has links but no page numbers until the field is updated in Word. Only Word knows the page numbers, and asking it to update the field by itself makes it show a question on every opening.
+- The flowchart is drawn with Graphviz, like the other diagrams, instead of Mermaid: one tool, and it works offline.
+- `baggage all` runs every step in order, from an empty `outputs/`. It checks first that Graphviz and the Python packages are installed.
+
 ## 11. Implementation phases (one Claude Code session each)
 
 **Phase 0: Setup**

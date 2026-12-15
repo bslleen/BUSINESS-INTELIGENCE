@@ -1,8 +1,11 @@
 """User-interface text of the replay, in French (default) and English (config `lang`)."""
 
+from baggage.names import NAMES  # noqa: F401  (used by the cards and the dashboard)
+
 LABELS = {
     "fr": {
         "title": "Récupération des bagages",
+        "seed": "graine",
         "apron": "Piste",
         "road": "Route de service",
         "passport": "Contrôle des passeports",
@@ -38,7 +41,7 @@ LABELS = {
         "lg_leaving": "a ses bagages, sort",
         "lg_bag": "bagage (couleur du vol)",
         "lg_priority": "bagage prioritaire",
-        "controls": "Espace : pause · Gauche / Droite : ±30 s · Haut / Bas : vitesse · G : debug · S : capture · R : début",
+        "controls": "Espace : pause · Gauche / Droite : ±30 s · Haut / Bas : vitesse · G : diagnostic · S : capture · R : début",
         "fps": "IPS",
         "first_bag": "1er bagage",
         "last_bag": "dernier bagage",
@@ -53,7 +56,7 @@ LABELS = {
         "heat": "densité de la foule (H)",
         "highlight": "Vol {flight} en évidence (touche {n} pour annuler)",
         "keys": ["Espace : pause", "S : capture", "Gauche/Droite : ±30 s", "R : début",
-                 "Haut/Bas : vitesse", "G : debug", "Clic : un passager", "H : densité", "1 à 4 : un vol"],
+                 "Haut/Bas : vitesse", "G : diagnostic", "Clic : un passager", "H : densité", "1 à 4 : un vol"],
         "bags_n": "{n} bagage(s)",
         "priority_pax": "prioritaire",
         "no_bags": "sans bagage",
@@ -81,6 +84,7 @@ LABELS = {
     },
     "en": {
         "title": "Baggage claim",
+        "seed": "seed",
         "apron": "Apron",
         "road": "Service road",
         "passport": "Passport control",
@@ -160,19 +164,8 @@ LABELS = {
 }
 
 
-# scenario -> short French name (video headers, title cards, dashboard)
-NAMES = {
-    "baseline": "Scénario de référence",
-    "s1_more_agents": "5 agents de piste",
-    "s2_bigger_carts": "Chariots plus grands",
-    "s3_priority_first": "Prioritaires d'abord",
-    "s4_two_flights_same_belt": "Un seul tapis",
-    "s5_two_flights_two_belts": "Deux tapis",
-    "s6_fast_passport": "8 guichets",
-    "s7_slow_passport": "2 guichets",
-    "s8_congested_passport": "Passeport saturé",
-    "s9_three_loaders": "3 bagagistes",
-}
+def one_decimal(x: float, lang: str) -> str:
+    return f"{x:.1f}".replace(".", ",") if lang == "fr" else f"{x:.1f}"
 
 
 def labels(lang: str) -> dict:
