@@ -79,7 +79,7 @@ def gif(trace: Path, out: Path) -> Path:
     frame = pygame.Surface(SIZE)
     n = round(GIF_S * GIF_FPS)
     step = view.end_time / n
-    palette = "split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+    palette = "split[a][b];[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
     writer = imageio_ffmpeg.write_frames(str(out), GIF_SIZE, fps=GIF_FPS, codec="gif", pix_fmt_in="rgb24",
                                          pix_fmt_out="pal8", macro_block_size=1, quality=None,
                                          output_params=["-filter_complex", palette, "-loop", "0"])

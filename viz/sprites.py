@@ -14,6 +14,7 @@ SS = 4                       # oversampling
 INK = (30, 41, 59)
 WHITE = (255, 255, 255)
 GOLD = (250, 204, 21)
+BAG_EDGE = (24, 20, 24)
 
 
 def mix(a, b, u):
@@ -83,23 +84,27 @@ class Sprites:
     # ---- bags -----------------------------------------------------------
 
     def suitcase(self, color, priority: bool, angle: float = 0.0, pulled: bool = False, small: bool = False) -> pygame.Surface:
+        """Handle and body, bright with a dark outline; a white band on priority bags."""
         step = round(math.degrees(angle) / 4) % 90
 
         def make():
-            p = Pen(34, 44, self.k * (0.72 if small else 1))
-            edge = GOLD if priority else WHITE
-            if pulled:                                                        # telescopic handle, towards its owner
-                p.line(INK, (0, -9), (0, -19), 2.2)
-                p.line(INK, (-4, -19), (4, -19), 2.6)
+            p = Pen(38, 56, self.k * (0.78 if small else 1))
+            dark = mix(color, (60, 20, 0), 0.42)
+            if pulled:                                                        # telescopic handle
+                p.line(BAG_EDGE, (-5, -12), (-5, -26), 2.4)
+                p.line(BAG_EDGE, (5, -12), (5, -26), 2.4)
+                p.line(BAG_EDGE, (-7, -26), (7, -26), 3.4)
             else:
-                p.rect(INK, -5, -15.5, 10, 8, 3, 2.4)
-            p.rect(edge, -9.8, -12, 19.6, 25, 4.6)
-            p.rect(color, -8, -10.2, 16, 21.4, 3.2)
-            dark = mix(color, (0, 0, 0), 0.35)
-            p.rect(dark, -4.6, -10.2, 2, 21.4)
-            p.rect(dark, 2.6, -10.2, 2, 21.4)
+                p.rect(BAG_EDGE, -7, -19.5, 14, 11, 4, 3.2)
+            for x in (-8, 4):                                                 # wheels
+                p.rect(BAG_EDGE, x, 13, 4.5, 5, 1.5)
+            p.rect(BAG_EDGE, -13.5, -13.5, 27, 29, 6)
+            p.rect(color, -11, -11, 22, 24, 4)
+            p.rect(mix(color, WHITE, 0.45), -11, -11, 22, 4, 3)               # light on the top edge
+            p.rect(dark, -6.2, -8, 2.4, 19, 1)
+            p.rect(dark, 3.8, -8, 2.4, 19, 1)
             if priority:
-                p.rect(GOLD, -8, -1.5, 16, 4)
+                p.rect(WHITE, -11, -1.5, 22, 5.5)
             img = p.done()
             return pygame.transform.rotozoom(img, -step * 4, 1) if step else img
         return self._get(("bag", color, priority, step, pulled, small), make)
@@ -110,7 +115,7 @@ class Sprites:
         step = round(math.degrees(angle) / 3) % 120
 
         def make():
-            p = Pen(46, 34, self.k)
+            p = Pen(46, 34, self.k * 1.28)
             for x in (-12, 8):
                 for y in (-13, 8):
                     p.rect((15, 18, 24), x - 3, y, 10, 5, 2)
@@ -127,14 +132,14 @@ class Sprites:
         step = round(math.degrees(angle) / 3) % 120
 
         def make():
-            p = Pen(54, 40, self.k)
+            p = Pen(54, 40, self.k * 1.5)
             p.line((200, 206, 214), (18, 0), (27, 0), 2.6)                    # tow bar
             for x in (-14, 10):
                 for y in (-17, 13):
                     p.rect((15, 18, 24), x - 4, y, 9, 4, 2)
             p.rect((226, 232, 240), -20, -14, 40, 28, 3)
             p.rect((100, 116, 139), -18, -12, 36, 24, 2)
-            p.rect(color, -20, -14, 40, 28, 3, 2)
+            p.rect(color, -20, -14, 40, 28, 3, 2.4)
             return pygame.transform.rotozoom(p.done(), -step * 3, 1)
         return self._get(("wagon", color, step), make)
 

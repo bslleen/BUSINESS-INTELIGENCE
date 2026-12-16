@@ -13,7 +13,7 @@ from typing import Callable
 import pygame
 
 from .hud import number, short_clock
-from .render import (AMBER, BG, BORDER, FLIGHT, GOLD, GREEN, INK, MUTED, PANEL, RED, SOFT, TEXT, blit_text, fit_text)
+from .render import (AMBER, BG, BORDER, ACCENT, GOLD, GREEN, INK, MUTED, PANEL, RED, SOFT, TEXT, blit_text, fit_text)
 from .settings import RESULTS, scenario_label, scenario_names
 
 CANVAS = (1920, 1190)
@@ -96,7 +96,7 @@ class Controls:
     def _button(self, surf, rect, text: str, action: Callable, on: bool = False, fill=BUTTON, color=TEXT, size=26):
         rect = pygame.Rect(rect)
         hover = self._hot(rect, lambda pos: action())
-        col = (FLIGHT[0] if on else fill)
+        col = (ACCENT if on else fill)
         if hover:
             col = tuple(min(c + 24, 255) for c in col)
         pygame.draw.rect(surf, col, rect, border_radius=12)
@@ -123,7 +123,7 @@ class Controls:
         app, W, f, y = self.app, self.W, self.fonts, BAR.y + 22
         pygame.draw.rect(surf, PANEL, BAR)
         pygame.draw.line(surf, BORDER, BAR.topleft, BAR.topright, 2)
-        r = self._button(surf, (20, y, 166, 66), "", app.toggle_pause, fill=FLIGHT[0])
+        r = self._button(surf, (20, y, 166, 66), "", app.toggle_pause, fill=ACCENT)
         cx, cy = r.x + 30, r.centery
         if app.paused:
             pygame.draw.polygon(surf, TEXT, [(cx - 9, cy - 14), (cx - 9, cy + 14), (cx + 14, cy)])
@@ -138,7 +138,7 @@ class Controls:
         blit_text(surf, f, short_clock(app.t), (x - 14, cy), 26, TEXT, True, "midright")
         blit_text(surf, f, short_clock(end), (x + w + 16, cy), 26, SOFT, anchor="midleft")
         self._hot((x - 14, y, w + 28, 66), lambda pos, x=x, w=w: app.seek((pos[0] - x) / w * end), drag=True)
-        self._slider(surf, x, cy, w, min(app.t / max(end, 1), 1.0), FLIGHT[0], 12, 15)
+        self._slider(surf, x, cy, w, min(app.t / max(end, 1), 1.0), ACCENT, 12, 15)
 
         x = 1018
         self._button(surf, (x, y, 54, 66), "−", lambda: app.faster(-1), size=36)
@@ -219,7 +219,7 @@ class Controls:
 
         self._hot((x - 12, y - 20, w + 24, 40), hold, drag=True)
         u = min(max((value - s.lo) / (s.hi - s.lo), 0), 1)
-        self._slider(surf, x, y, w, u, col if changed else FLIGHT[0])
+        self._slider(surf, x, y, w, u, col if changed else ACCENT)
         fit_text(surf, f, s.text(value, app.lang), (x1, y), 28, col, 106, True, "midright")
 
     def _results(self, surf):

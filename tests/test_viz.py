@@ -69,7 +69,7 @@ def test_polyline_and_easing():
 
 
 def test_queue_slots_are_distinct_and_snake():
-    lay = Layout([{"id": "F1", "aircraft": "A320"}], [{"id": 1, "length_m": 70, "speed_mps": 0.45}], 6, 3)
+    lay = Layout([{"id": "F1", "aircraft": "A320"}], [{"id": 1, "length_m": 70, "speed_mps": 0.45}], 6, 3, crowd=200)
     slots = [lay.queue_slot(k) for k in range(200)]
     assert len(set(slots)) == 200, (lay.slots_per_row, lay.queue_rows)
     row0_end, row1_start = slots[lay.slots_per_row - 1], slots[lay.slots_per_row]
@@ -130,7 +130,7 @@ def test_frames_are_a_function_of_time(scene):
 
 def test_labels_follow_lang(scene):
     assert scene.lang == "fr"
-    assert labels("fr")["z5"] == "Contrôle passeports"
+    assert labels("fr")["p2"] == "Contrôle passeports"
     assert set(labels("fr")) == set(labels("en"))
     assert labels("fr")["belt"].format(n=1) == "Tapis 1"
     assert labels("en")["airside"] == "AIRSIDE"
@@ -303,6 +303,48 @@ def test_everyone_waits_in_the_hall_and_off_the_belt(scenes):
                         assert math.hypot(dx, dy) > st.r
 
 
+def test_waiting_passengers_stand_at_the_edge_of_the_belt(scenes):
+    """One or two rows: nobody who waits stands elsewhere in the hall."""
+    for sc in scenes:
+        lay = sc.layout
+        for t in (800, 1500):
+            for p in sc.frame(t).pax:
+                if p.kind == "wait" and not any(abs(p.x - e) < lay.belt_w for e in lay.entrance_x.values()):
+                    gap = min(math.hypot(max(abs(p.x - st.cx) - st.straight / 2, 0), max(abs(p.y - st.cy) - st.side / 2, 0)) - st.r
+                              for st in lay.stadium.values())
+                    assert gap < lay.ring[-1] + 2
+
+
+def test_bags_are_orange_or_yellow_and_bigger_than_the_slats(scenes):
+    from viz.render import FLIGHT
+    from viz.sprites import Sprites
+
+    for r, g, b in FLIGHT[:2]:
+        assert r > 240 and g > b + 100
+    assert scenes[0].layout.k == 1
+    assert Sprites(1.0).suitcase(FLIGHT[0], False, 0.0, False, False).get_height() > 2 * 15      # the slats are 15 px apart
+
+
+def test_steps_have_two_numbered_series():
+    from viz.labels import labels
+
+    fr = labels("fr")
+    assert [fr[f"b{n}"] for n in range(1, 5)] == ["Avion", "Déchargement", "Transport", "Tapis"]
+    assert [fr[f"p{n}"] for n in range(1, 5)] == ["Débarquement", "Contrôle passeports", "Attente au tapis", "Sortie"]
+    assert fr["n_wait"] == "attente moyenne jusqu'ici"
+
+
+def test_step_labels_never_overlap(scenes):
+    pygame = pytest.importorskip("pygame")
+    from viz.render import SIZE, Renderer
+
+    pygame.init()
+    pygame.display.set_mode(SIZE)
+    for sc in scenes:
+        rects = [r for _, r in Renderer(sc)._steps]
+        assert all(r.collidelist(rects[:n]) < 0 for n, r in enumerate(rects)), rects
+
+
 def test_captions_tell_the_story_for_three_seconds(scenes):
     from viz.hud import caption_at, key_moments
 
@@ -324,7 +366,7 @@ def test_average_wait_of_the_bar_ends_at_the_kpi(scenes):
     assert sc.mean_wait(sc.end_time + 1) == pytest.approx(flat_kpis(compute_kpis(sc.trace))["carousel_wait_mean"], abs=0.01)
 
 
-def test_only_passengers_who_wait_are_yellow_to_red(s4_app):
+def test_only_passengers_who_wait_are_blue_to_red(s4_app):
     from viz.render import PAX, PAX_DONE, WAIT_SCALE, wait_color
 
     assert wait_color(0) == WAIT_SCALE[0] and wait_color(1200) == wait_color(9999) == WAIT_SCALE[2]

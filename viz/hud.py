@@ -7,7 +7,7 @@ from __future__ import annotations
 import pygame
 
 from .interpolate import Frame, Scene
-from .render import (AMBER, BG, BORDER, FLIGHT, GOLD, INK, PANEL, SOFT, TEXT, TITLE, arrow, blit_text, fit_text, tag)
+from .render import (AMBER, BG, BORDER, ACCENT, GOLD, INK, PANEL, SOFT, TEXT, TITLE, arrow, blit_text, fit_text, tag)
 from .sprites import mix
 
 WINDOW_S = 30 * 60
@@ -84,12 +84,12 @@ def intro(surf, fonts, scene: Scene, L: dict, alpha: float = 1.0):
     size = 34 if not lay.compact else 26
     e = lay.entrance_x[cid]
     callout(layer, fonts, L["in_bags"], (e + (200 if not lay.compact else 60) * k, lay.wall_top - 150 * k), (e, lay.wall_bottom + 18 * k), size)
-    callout(layer, fonts, L["in_wait"], (st.cx - (90 if not lay.compact else 0), st.cy + (10 if not lay.compact else 4)),
-            (st.cx - (90 if not lay.compact else 0), st.cy + st.half_h + 34 * k), size)
+    x = st.cx - (90 if not lay.compact else 0)
+    callout(layer, fonts, L["in_wait"], (x, hall.bottom - 40 * k), (x, st.cy + st.half_h + 30 * k), size)
     if not lay.compact:
         plane = lay.stand[scene.flights[0]["id"]]
         px = plane["nose"] + plane["length"] * 0.5
-        callout(layer, fonts, L["in_plane"], (px + 40, R.y + 320), (px, plane["cy"] + 34), size)
+        callout(layer, fonts, L["in_plane"], (px + 190, R.y + 38), (px + 70, plane["cy"] - 20), size)
         callout(layer, fonts, L["in_pass"], (250, hall.y + 190), (lay.booth_desk[0][0] - 10, lay.booth_desk[len(lay.booth_desk) // 2][1]), size)
         ex, ey = lay.exit_door
         callout(layer, fonts, L["in_exit"], (ex - 300, ey - 10), (ex - 66, ey - 10), size)
@@ -158,7 +158,7 @@ class Hud:
         longest = max((p.wait_s for p in fr.pax if p.kind == "wait"), default=0)
         wait = f"{number(self.scene.mean_wait(fr.t), self.scene.lang)} min"
         x = W - 24
-        for value, label, w, icon in ((wait, L["n_wait"], 230, None), (str(bags), L["n_bags"], 270, "bag"),
+        for value, label, w, icon in ((wait, L["n_wait"], 320, None), (str(bags), L["n_bags"], 270, "bag"),
                                       (str(pax), L["n_pax"], 260, longest)):
             cx = x - w / 2
             blit_text(surf, f, value, (cx, 4), 58, TEXT, True, "midtop")
@@ -169,7 +169,7 @@ class Hud:
         bar = pygame.Rect(0, self.H - 5, W, 5)
         pygame.draw.rect(surf, BORDER, bar)
         bar.width = int(W * min(max(fr.t, 0) / max(self.scene.end_time, 1), 1))
-        pygame.draw.rect(surf, FLIGHT[0], bar)
+        pygame.draw.rect(surf, ACCENT, bar)
 
     def draw_debug(self, surf, fr: Frame, fps: float, frame_ms: float, mouse: tuple):
         f = self.fonts

@@ -250,7 +250,7 @@ L'animation rejoue une trace sur un plan de l'aéroport vu de dessus (figure 8)
 
 ![Figure 8](figures/viz_baseline_big.png "100%")
 
-*Figure 8. Animation du scénario de référence au moment du pic de foule (graine 1). Les passagers qui attendent passent du jaune au rouge en 20 minutes ; ceux qui ont leurs bagages sont en vert, les autres en gris.*
+*Figure 8. Animation du scénario de référence au moment du pic de foule (graine 1). Les passagers qui attendent passent du bleu au rouge en 20 minutes ; ceux qui ont leurs bagages sont en vert, les autres en gris.*
 
 ## Nombres aléatoires
 

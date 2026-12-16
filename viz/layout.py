@@ -167,15 +167,12 @@ class Layout:
     crowd: int = 0                                               # longest passport queue of the run
     zones: dict = field(default_factory=dict)
 
-    HALL_PILE_MAX = 40          # bags drawn in the pile; the rest is shown as a number
 
     def __post_init__(self):
         R = self.rect
         self.compact = R.w < 1200
         self.k = 0.68 if self.compact else 1.0                   # size of the icons
         self.two = len(self.flights) > 1
-        if self.compact and self.two:
-            self.HALL_PILE_MAX = 24                              # less room between the aircraft and the road
         self.wall_top = R.y + (330 if self.compact else 382)
         self.wall_bottom = self.wall_top + (34 if self.compact else 42)
         pw = 290 if self.compact else 500
@@ -195,8 +192,9 @@ class Layout:
     def _stands(self):
         R, k, n = self.rect, self.k, len(self.flights)
         rows = (n + 1) // 2
-        size = (1.0 if not self.compact else 0.66 if self.two else 0.8) / rows
+        size = (0.75 if not self.compact else 0.5 if self.two else 0.6) / rows
         length, span = 420 * size, 300 * size
+        bay_gap = (62 if self.carts_per_flight <= 4 else 48) * k if not (self.compact and self.two) else 30
         self.stand = {}
         for i, f in enumerate(self.flights):
             left = i % 2 == 0
@@ -205,14 +203,14 @@ class Layout:
             cy = R.y + (62 if self.two else 70) * (0.85 if self.compact else 1) + span / 2 + (i // 2) * (span + 20)
             body = 46 * size
             hold = (nose + 0.73 * length, cy + body / 2)
-            pile = (hold[0] + 6 * k, hold[1] + 78 * max(size, 0.75))
-            x_bay = nose + length + 34 * k + (i // 2) * 150 * k
+            pile = (hold[0] + 14 * k, hold[1] + 72 * k)            # foot of the ramp = first bag of the pile
+            x_bay = nose + length + ((215 if self.two else 252) * k if not self.compact else 108 if not self.two else 80) + (i // 2) * 150 * k
             self.stand[f["id"]] = {
                 "nose": m(nose), "dir": 1 if left else -1, "cy": cy, "length": length, "span": span, "body": body, "size": size,
                 "pax_door": (m(nose + 0.17 * length), cy + (body / 2 if left else -body / 2)),
                 "hold_door": (m(hold[0]), hold[1]),
                 "pile": (m(pile[0]), pile[1]),
-                "bays": [m(x_bay + j * 46 * k) for j in range(self.carts_per_flight)],
+                "bays": [m(x_bay + j * bay_gap) for j in range(self.carts_per_flight)],
             }
 
     # ----- passport control: snake queue + a column of booths ---------------
@@ -220,21 +218,24 @@ class Layout:
     def _passport(self):
         z, k = self.zones["passport"], self.k
         self.slot_gap, self.row_gap = 24 * k, 28 * k
-        booth_x = z.right - (112 if not self.compact else 66)
-        self.queue_left = z.x + (44 if not self.compact else 34)
-        self.queue_right = booth_x - 72 * k
-        self.queue_bottom = z.bottom - 26 * k
+        booth_x = z.right - (128 if not self.compact else 84)
+        self.queue_left = z.x + (54 if not self.compact else 36)
+        self.queue_right = booth_x - 78 * k
+        self.queue_top = z.y + 86 * max(k, 0.85)                  # right under the arrival corridor
         while True:                                              # a long queue stands closer together
-            self.queue_rows = int((self.queue_bottom - (z.y + 74 * max(k, 0.85))) // self.row_gap) + 1
+            self.queue_rows = int((z.bottom - 24 * k - self.queue_top) // self.row_gap) + 1
             self.slots_per_row = int((self.queue_right - self.queue_left) // self.slot_gap) + 1
             if self.queue_rows * self.slots_per_row >= self.crowd or self.slot_gap < 8:
                 break
             self.slot_gap, self.row_gap = self.slot_gap * 0.95, self.row_gap * 0.95
-        top, bottom = z.y + 84 * max(k, 0.85), z.bottom - 44 * k
+        top, bottom = z.y + 92 * max(k, 0.85), z.bottom - 44 * k
         ys = np.linspace(top, bottom, self.booths) if self.booths > 1 else [(top + bottom) / 2]
+        gap = (bottom - top) / max(self.booths - 1, 1)
+        self.booth_h = min(58 * k, gap - 4)                       # height of a counter
+        self.booth_pass = min(42 * k, gap / 2)                    # people walk out below their counter
         self.booth_desk = [(booth_x, float(y)) for y in ys]
-        self.booth_pax = [(booth_x - 36 * k, float(y)) for y in ys]
-        self.passport_exit_x = z.right - 24 * k
+        self.booth_pax = [(booth_x - 40 * k, float(y)) for y in ys]
+        self.passport_exit_x = z.right - 20 * k
         # corridors: aircraft door -> passport control
         self.corridor = {}
         for i, f in enumerate(self.flights):
@@ -248,11 +249,11 @@ class Layout:
 
     def queue_slot(self, rank: int) -> tuple[float, float]:
         """Position of the rank-th passenger in the queue (0 = head, next to the booths).
-        Rows fill from the bottom up and alternate direction (snake)."""
+        Rows fill from the top down and alternate direction (snake)."""
         rank = max(rank, 0)
         row, col = divmod(rank, self.slots_per_row)
         row = min(row, self.queue_rows - 1)                  # overflow piles up in the last row
-        y = self.queue_bottom - row * self.row_gap
+        y = self.queue_top + row * self.row_gap
         row_left = self.queue_right - (self.slots_per_row - 1) * self.slot_gap   # where even rows end
         x = self.queue_right - col * self.slot_gap if row % 2 == 0 else row_left + col * self.slot_gap
         return x, y
@@ -261,21 +262,21 @@ class Layout:
 
     def _hall(self):
         z, n, k = self.zones["hall"], len(self.carousels), self.k
-        x0, x1 = self.zones["passport"].right, self.rect.right - (84 if not self.compact else 40)
+        x0, x1 = self.zones["passport"].right, self.rect.right - (130 if not self.compact else 60 if n == 1 else 34)
         each = (x1 - x0) / n
         tight = self.compact and n > 1
-        self.ring = [26 * k + 14 * k, 64 * k, 88 * k] if not tight else [27, 42, 57]     # rows of waiting passengers
-        self.lane = 112 * k if not tight else 68                                        # walking lane around the belt
-        self.belt_w = (40 if not tight else 34) * k
+        self.ring = [50 * k, 77 * k] if not tight else [32, 50]        # two rows of waiting passengers, at the edge of the belt
+        self.lane = 106 * k if not tight else 66                                        # walking lane around the belt
+        self.belt_w = (54 if not tight else 46) * k
         self.stadium, self.entrance_x = {}, {}
         for i, c in enumerate(self.carousels):
             cx = x0 + each * (i + 0.5)
             room = each - 2 * self.lane - 8
-            r = min(room / 2, (z.h - 2 * self.lane - 60 * k) / 2, 116 * (1 if not self.compact else 0.9))
+            r = min(room / 2, (z.h - 2 * self.lane - 84 * k) / 2, 130 * (1 if not self.compact else 0.85))
             if tight:
                 r = min(r, 62)
             straight = min(max(room - 2 * r, 0), 6.5 * r)
-            side = max(z.h - 2 * self.lane - 2 * r - (66 if tight else 1e9), 0)
+            side = max(z.h - 2 * self.lane - 2 * r - (84 if tight else 1e9), 0)
             if n > 1:                                                          # each flight's entrance is on its own side
                 entry = straight / 2 * (0.5 if i == 0 else 1)
             elif self.two:
@@ -283,12 +284,12 @@ class Layout:
             else:
                 entry = straight * 0.2
             entry = min(max(entry, -straight / 2), straight / 2)
-            cy = z.bottom - self.lane - (r + side / 2) - 26 * k
+            cy = z.bottom - self.lane - (r + side / 2) - 44 * k
             cid = str(c["id"])
             self.stadium[cid] = Stadium(cx, cy, r, straight, c["length_m"], c["speed_mps"], side, entry)
             self.entrance_x[cid] = cx + entry
-        self.walk_y = z.bottom - 26 * k                                        # the lane below the belts
-        self.exit_door = (self.rect.right - 4, self.walk_y - 8 * k)
+        self.walk_y = z.bottom - 44 * k                                        # the lane below the belts
+        self.exit_door = (self.rect.right + 24 * k, self.walk_y)                # outside, behind the right wall
 
     def feeder(self, carousel: str) -> tuple[tuple[float, float], tuple[float, float]]:
         """The short conveyor through the wall: from the loaders to belt position 0."""
@@ -300,41 +301,61 @@ class Layout:
         x, y, _, (nx, ny) = self.stadium[carousel].at_belt_position(x_m)
         off = self.ring[min(row, len(self.ring) - 1)]
         x, y = x + nx * off, y + ny * off
-        e, clear = self.entrance_x[carousel], self.belt_w / 2 + 15 * self.k
+        e, clear = self.entrance_x[carousel], self.belt_w / 2 + 20 * self.k
         if y < self.stadium[carousel].cy and abs(x - e) < clear:               # nobody stands on the conveyor
             x = e + (clear if x > e else -clear)
         return x, y
 
-    def hall_pile(self, carousel: str, n: int) -> tuple[float, float]:
-        """Bags that wait to be put on the belt: rows of 8 behind the loaders, on the airside."""
-        (x, y), _ = self.feeder(carousel)
-        row, col = divmod(n, 8)
-        if self.compact and not self.two:
-            x += 64                                          # leaves room for the title « Transport »
-        elif self.pile_aside(carousel):
-            x, y, row = x + 180, y + 52, min(row, 3)
-        return x + (col - 3.5) * 21 * self.k, y - 62 * self.k - row * 17 * self.k
+    def _pile(self, carousel: str) -> tuple[float, float, int, int]:
+        """First bag, columns and rows of the pile that waits for the belt, next to the loaders."""
+        (x, _), _ = self.feeder(carousel)
+        k, first = self.k, carousel == next(iter(self.stadium))
+        if self.two and self.compact and not first:          # right of the second entrance, away from its aircraft's pile
+            return x + 76 * k, self.wall_top - 34 * k, 4, 4
+        if self.two and self.compact:                        # little room: a narrow pile behind the loaders
+            return x - 2.8 * 23 * k, self.wall_top - 140 * k, 4, 4
+        if self.two and len(self.stadium) == 1:              # a road on each side: behind the loaders
+            return x - 2.8 * 23 * k, self.wall_top - 142 * k, 8, 4
+        return x + 88 * k, self.wall_top - 34 * k, 8, 5 if first else 3      # under the nose of the second aircraft
 
-    def pile_aside(self, carousel: str) -> bool:
-        """The second belt's entrance is below the second aircraft: its pile goes under the nose."""
-        return not self.compact and len(self.stadium) > 1 and carousel != next(iter(self.stadium))
+    def hall_pile_max(self, carousel: str) -> int:
+        """Bags drawn in the pile; the rest is shown as a number."""
+        _, _, cols, rows = self._pile(carousel)
+        return cols * rows
+
+    def hall_pile(self, carousel: str, n: int) -> tuple[float, float]:
+        x, y, cols, _ = self._pile(carousel)
+        row, col = divmod(n, cols)
+        return x + (col + 0.25 * (row % 2)) * 23 * self.k, y - row * 21 * self.k
+
+    @property
+    def GROUND_PILE(self) -> tuple[int, int]:
+        """Columns and rows of the pile by the aircraft."""
+        if self.two and self.compact:
+            return 5, 4
+        return (5, 2) if len(self.carousels) > 1 else (8, 3)         # the second entrance is just below
+
+    def ground_pile(self, flight: str, n: int) -> tuple[float, float]:
+        st, (cols, _) = self.stand[flight], self.GROUND_PILE
+        row, col = divmod(n, cols)
+        return st["pile"][0] + st["dir"] * col * 22 * self.k, st["pile"][1] + row * 23 * self.k
 
     # ----- roads (carts) ----------------------------------------------------
 
     def _roads(self):
         k = self.k
-        self.lane_out, self.lane_back = self.wall_top - 30 * k, self.wall_top - 74 * k
+        self.lane_out, self.lane_back = self.wall_top - 38 * k, self.wall_top - 98 * k
         self.road, self.road_back = {}, {}
         for i, f in enumerate(self.flights):
             st = self.stand[f["id"]]
             e = self.entrance_x.get(str(f.get("carousel", self.carousels[0]["id"])), next(iter(self.entrance_x.values())))
             for j, x in enumerate(st["bays"]):
                 s = 1 if e > x else -1
-                y = self.lane_back - 26 * k
-                dock = e - s * (62 + 18 * (j % 2)) * k
+                y = self.lane_back - 50 * k
+                dock = e - s * (98 + 18 * (j % 2)) * k
                 key = (f["id"], j)
-                self.road[key] = rounded([(x, y), (x, self.lane_out), (dock, self.lane_out)], 30 * k)
-                self.road_back[key] = rounded([(dock, self.lane_out), (dock, self.lane_back), (x, self.lane_back), (x, y)], 24 * k)
+                self.road[key] = rounded([(x, y), (x, self.lane_out), (dock, self.lane_out)], 34 * k)
+                self.road_back[key] = rounded([(dock, self.lane_out), (dock, self.lane_back), (x, self.lane_back), (x, y)], 28 * k)
 
     # ----- walking routes ---------------------------------------------------
 
@@ -347,7 +368,7 @@ class Layout:
 
     def _past_booth(self, booth: int) -> list:
         """From the booth, below the desk, to the open floor."""
-        (px, py), half = self.booth_pax[booth], 24 * self.k
+        (px, py), half = self.booth_pax[booth], self.booth_pass
         return [(px, py), (px, py + half), (self.passport_exit_x, py + half)]
 
     def _lanes(self, carousel: str) -> tuple[float, float, float, float]:

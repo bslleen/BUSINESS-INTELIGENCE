@@ -3,7 +3,7 @@
 The map is drawn once (twice too large, then reduced, for smooth edges). People,
 bags and vehicles are cached icons (viz/sprites.py) placed where
 viz/interpolate.py says. One colour rule: a passenger who waits for a bag goes
-from yellow to red, one who has it is green, everyone else is grey.
+from blue to red, one who has it is green, everyone else is grey. Orange and yellow are for bags.
 """
 
 from __future__ import annotations
@@ -32,16 +32,17 @@ GREEN = (34, 197, 94)
 GOLD = (250, 204, 21)
 
 # The airport
-FLIGHT = [(37, 118, 230), (147, 51, 180), (13, 148, 136), (146, 84, 40)]
-ASPHALT, ROAD, PAINT = (62, 68, 79), (84, 91, 104), (214, 219, 226)
+ACCENT = (37, 118, 230)         # bars, buttons
+FLIGHT = [(255, 138, 0), (255, 221, 30), (255, 110, 120), (200, 225, 70)]       # bags, carts and aircraft of each flight
+ASPHALT, ROAD, PAINT = (52, 57, 67), (112, 118, 130), (232, 236, 241)
 WALL, WALL_EDGE = (30, 36, 48), (12, 16, 24)
 FLOOR, TILE, PASSPORT_FLOOR = (240, 238, 231), (229, 226, 217), (222, 231, 241)
 INK = (30, 41, 59)
-STEEL, SLAT, SLAT_LINE = (176, 184, 196), (52, 58, 68), (92, 100, 113)
-BAG_ROUTE, PAX_ROUTE = (249, 115, 22), (14, 116, 190)
+STEEL, SLAT, SLAT_LINE = (176, 184, 196), (62, 69, 80), (82, 90, 102)
+BAG_ROUTE, PAX_ROUTE = (249, 125, 22), (29, 100, 225)
 PAX = (100, 112, 132)
 PAX_DONE = (22, 150, 70)
-WAIT_SCALE = [(250, 200, 30), (245, 130, 20), (215, 25, 35)]    # 0, 10, 20 min and more
+WAIT_SCALE = [(59, 140, 246), (150, 62, 190), (220, 25, 40)]    # 0, 10, 20 min and more
 WAIT_FULL_S = 1200.0
 HEAT = (220, 60, 20)           # one hue, intensity = density
 DIM = 0.22                     # share of colour kept by the other flights when one is highlighted
@@ -108,16 +109,21 @@ def tag(surf, fonts, text, pos, size=MIN_TEXT, color=TEXT, fill=(15, 23, 42), an
     return r
 
 
-def step_title(surf, fonts, n: int, text: str, pos, color=TEXT, disc=GOLD, size=30, anchor="left"):
-    """A numbered zone title: ① Avion."""
-    img = fonts.render(text, size, color, True)
-    d = size + 10
-    x = pos[0] - (0 if anchor == "left" else (d + 10 + img.get_width()) / 2)
-    y = pos[1]
-    pygame.draw.circle(surf, (15, 23, 42), (x + d / 2, y), d / 2 + 2)
-    pygame.draw.circle(surf, disc, (x + d / 2, y), d / 2)
-    blit_text(surf, fonts, str(n), (x + d / 2 + 1, y + 1), max(size - 2, MIN_TEXT), (15, 23, 42), True, "center")
-    return surf.blit(img, (x + d + 10, y - img.get_height() / 2))
+def step_label(fonts, code: str, text: str, size=28, sign=False) -> pygame.Surface:
+    """A numbered step on a plate: B1 Avion (bags, orange) or P2 Contrôle passeports (passengers, blue)."""
+    bags = code[0] == "B"
+    col = BAG_ROUTE if bags else PAX_ROUTE
+    plate, ink = ((20, 25, 36), TEXT) if bags else (PAX_DONE, (255, 255, 255)) if sign else ((255, 255, 255), INK)
+    c = fonts.render(code, size, (20, 16, 12) if bags else (255, 255, 255), True)
+    t = fonts.render(text, size, ink, True)
+    h, cw = size + 12, c.get_width() + 16
+    s = pygame.Surface((cw + t.get_width() + 18, h), pygame.SRCALPHA)
+    pygame.draw.rect(s, plate, s.get_rect(), border_radius=8)
+    pygame.draw.rect(s, col, (0, 0, cw, h), border_top_left_radius=8, border_bottom_left_radius=8)
+    pygame.draw.rect(s, (255, 255, 255) if sign else col, s.get_rect(), 2, border_radius=8)
+    s.blit(c, (8, (h - c.get_height()) // 2))
+    s.blit(t, (cw + 8, (h - t.get_height()) // 2))
+    return s
 
 
 def arrow(surf, color, a, b, width=4.0, head=16.0):
@@ -195,20 +201,26 @@ class Renderer:
 
         # passport control: ropes between the rows of the queue, counters, partition
         for r in range(min(lay.queue_rows, max(self._queue_rows_used(), 2))):
-            y = lay.queue_bottom - r * lay.row_gap + lay.row_gap / 2
+            y = lay.queue_top + r * lay.row_gap - lay.row_gap / 2
             line((150, 172, 198), (lay.queue_left - 10 * k, y), (lay.queue_right + 10 * k, y), 1.5)
-        for bx, by in lay.booth_desk:
-            rect((120, 84, 52), bx - 17 * k, by - 21 * k, 12 * k, 42 * k, 3 * k)     # counter
-            rect((186, 138, 92), bx - 17 * k, by - 21 * k, 6 * k, 42 * k, 3 * k)
-            rect((71, 85, 105), bx - 5 * k, by - 21 * k, 30 * k, 42 * k, 4 * k)      # cabin
-            rect((148, 197, 233), bx - 5 * k, by - 18 * k, 4 * k, 36 * k)            # window
+        h = lay.booth_h
+        for n, (bx, by) in enumerate(lay.booth_desk):
+            top = by - h / 2
+            rect((190, 200, 214), bx - 20 * k, top + 3 * k, 82 * k, h, 5 * k)           # shadow
+            rect((45, 62, 92), bx - 6 * k, top, 66 * k, h, 5 * k)                      # cabin
+            rect((214, 160, 104), bx - 22 * k, top - 1 * k, 18 * k, h + 2 * k, 4 * k)   # wooden counter
+            rect((146, 98, 56), bx - 8 * k, top - 1 * k, 4 * k, h + 2 * k)
+            rect((173, 216, 244), bx - 4 * k, top + 4 * k, 5 * k, h - 8 * k, 2 * k)     # window
 
-        # exit: right wall with an open door
+        # exit: a doorway in the thick right wall, its two leaves open to the outside
         ex, ey = lay.exit_door
-        rect(WALL, R.right - 10, hall.y, 10, hall.h)
-        half = 46 * k
-        rect((187, 247, 208), R.right - 60 * k, ey - half, 60 * k, R.bottom - 5 * k - ey + half, 6 * k)
-        rect(PAX_DONE, R.right - 60 * k, ey - half, 62 * k, R.bottom - 5 * k - ey + half, 6 * k, 4 * k)
+        thick, up, down = 26 * k, 40 * k, 36 * k
+        rect(WALL, R.right - thick, hall.y, thick, hall.h)
+        rect((70, 80, 98), R.right - thick, hall.y, 3 * k, hall.h)
+        rect((203, 240, 214), R.right - thick, ey - up, thick, up + down)                # daylight
+        rect((120, 190, 145), R.right - thick - 46 * k, ey - up + 6 * k, 46 * k, up + down - 12 * k, 4 * k)   # door mat
+        for y in (ey - up, ey + down):
+            rect(PAX_DONE, R.right - thick - 5 * k, y - 4 * k, thick + 5 * k, 8 * k)     # frame
 
         # short conveyors through the wall, then the belts
         for cid, st in lay.stadium.items():
@@ -241,21 +253,23 @@ class Renderer:
     def _draw_roads(self, rect, line):
         """Marked road between the aircraft and the bag entrances."""
         lay, k = self.lay, self.k
-        top, bottom = lay.lane_back - 24 * k, lay.lane_out + 24 * k
+        top, bottom = lay.lane_back - 34 * k, lay.lane_out + 32 * k
         for f in self.scene.flights:
             st = lay.stand[f["id"]]
             xs = [lay.road[(f["id"], j)].p[:, 0] for j in range(lay.carts_per_flight)]
-            x0, x1 = min(x.min() for x in xs) - 26 * k, max(x.max() for x in xs) + 26 * k
-            b0, b1 = min(st["bays"]) - 24 * k, max(st["bays"]) + 24 * k
-            y_bay = lay.lane_back - 165 * k
-            rect(ROAD, b0, y_bay, b1 - b0, bottom - y_bay, 6 * k)
-            rect(ROAD, x0, top, x1 - x0, bottom - top, 10 * k)
+            x0, x1 = min(x.min() for x in xs) - 32 * k, max(x.max() for x in xs) + 30 * k
+            half = min(32 * k, (abs(st["bays"][1] - st["bays"][0]) / 2 if len(st["bays"]) > 1 else 99))
+            b0, b1 = min(st["bays"]) - half, max(st["bays"]) + half
+            y_bay = lay.lane_back - 208 * k
+            for grow, col in ((4 * k, PAINT), (0, ROAD)):
+                rect(col, b0 - grow, y_bay - grow, b1 - b0 + 2 * grow, bottom - y_bay + 2 * grow, 8 * k)
+                rect(col, x0 - grow, top - grow, x1 - x0 + 2 * grow, bottom - top + 2 * grow, 12 * k)
+            rect(ROAD, b0, y_bay, b1 - b0, bottom - y_bay, 8 * k)
             mid = (lay.lane_out + lay.lane_back) / 2
             x = x0 + 14 * k
             while x < x1 - 20 * k:                                          # centre line
                 line((250, 204, 21), (x, mid), (x + 18 * k, mid), 2.5 * k)
                 x += 34 * k
-            line(PAINT, (x0 + 8 * k, bottom - 3 * k), (x1 - 8 * k, bottom - 3 * k), 2 * k)
             for j in range(lay.carts_per_flight + 1):                       # parking bays
                 xb = b0 + (b1 - b0) * j / lay.carts_per_flight
                 line(PAINT, (xb, y_bay), (xb, top - 4 * k), 2 * k)
@@ -289,75 +303,90 @@ class Renderer:
                 for j in range(m):
                     u = (j + 0.5) / m
                     short(PAX_ROUTE, p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, dx, dy)
-        if not lay.compact:
-            x, y = lay.corridor[self.scene.flights[0]["id"]][-1]
-            short(PAX_ROUTE, x, y + 90, 0, 1, 44)
         for n, (cid, st) in enumerate(lay.stadium.items()):
             x0, x1, top, low = lay._lanes(cid)
             if n == 0:
                 for y in (st.cy - 34 * k, st.cy + 34 * k):
-                    short(PAX_ROUTE, (lay.passport_exit_x + x0) / 2 + 8 * k, y, 1, 0, 44)
+                    short(PAX_ROUTE, (lay.passport_exit_x + x0) / 2 + 12 * k, y, 1, 0, 44)
             m = 3 if not lay.compact else 2
             for j in range(m):
-                short(PAX_ROUTE, st.cx + (j - (m - 1) / 2) * st.half_w * 0.9, low + 6 * k, 1, 0, 44)
+                short(PAX_ROUTE, st.cx + (j - (m - 1) / 2) * st.half_w * 0.9, low + 12 * k, 1, 0, 44)
         ex, ey = lay.exit_door
-        short(PAX_DONE, ex - 34 * k, ey, 1, 0, 44)
+        short(PAX_DONE, lay.rect.right - 46 * k, ey, 1, 0, 50)
 
     # ---- text of the map
 
     def _static_labels(self, surf):
         L, lay, f, k = self.L, self.lay, self.fonts, self.k
         R, compact = lay.rect, lay.compact
-        size = 30 if not compact else 24
         hall, w = lay.zones["hall"], lay.zones["wall"]
+        fid = self.scene.flights[0]["id"]
+        st, e = lay.stand[fid], next(iter(lay.entrance_x.values()))
+        door = lay.corridor[fid][-1][0]
 
-        # names of the two halves, on the ground
-        one = not lay.two
-        if not compact:
-            many = lay.carts_per_flight > 4                                  # the bays need the room: ③ goes up, beside ②
-            blit_text(surf, f, L["airside"], (R.right - 40, R.y + 26) if one else (R.cx + 240 * many, R.y + 62), 44, (150, 158, 172), True,
-                      "topright" if one else "midtop")
-        else:
-            a, b = lay.corridor[self.scene.flights[0]["id"]][-1][0] + 20 * k, next(iter(lay.entrance_x.values())) - lay.belt_w
+        # names of the two halves
+        if compact:
+            a, b = door + 20 * k, e - lay.belt_w
             r = blit_text(surf, f, L["airside"], ((a + b) / 2 + 12, w.y + w.h / 2), 24, (190, 198, 210), True, "center")
             pygame.draw.polygon(surf, (190, 198, 210), [(r.x - 26, w.y + 23), (r.x - 8, w.y + 23), (r.x - 17, w.y + 9)])
-        x = lay.zones["passport"].right + 30 * lay.two if not compact and len(lay.stadium) == 1 else next(iter(lay.entrance_x.values())) + lay.belt_w / 2
-        blit_text(surf, f, L["hall"], (x + 18 * k, hall.y + 12), 34 if not compact else 24, (128, 124, 112), True)
-
-        # ① Avion  ② Déchargement  ③ Transport
-        st = lay.stand[self.scene.flights[0]["id"]]
-        x_bays = st["bays"][0] - 22 * k
-        e = next(iter(lay.entrance_x.values()))
-        if not (compact and lay.two):
-            y = R.y + (34 * max(k, .8) if one else 84)                       # with two flights, below the corridor
-            step_title(surf, f, 1, L["z1"], (st["nose"] + 10 * k, y), size=size)
-            step_title(surf, f, 2, L["z2"], (x_bays - 10 * k, y), size=size)
-            if lay.two and lay.carts_per_flight > 4:
-                step_title(surf, f, 3, L["z3"], (st["bays"][-1] + 50, y), size=size)
-            else:
-                step_title(surf, f, 3, L["z3"], (max(x_bays + 180 * k, st["bays"][-1] + 36 * k), lay.lane_back - 52 * k), size=size)
-        else:                                                                 # two aircraft in a half screen
-            y = R.y + 60
-            for n, key in ((1, "z1"), (2, "z2"), (3, "z3")):
-                step_title(surf, f, n, L[key], (R.cx, y + (n - 1) * 36), size=size, anchor="center")
-        # ⑤ ⑥ in the hall, ④ inside the first belt (see _belt_label)
-        c_in = lay.corridor[self.scene.flights[0]["id"]][-1][0] + 32 * k
-        step_title(surf, f, 5, L["z5"] if not compact else L["z5_short"], (c_in, hall.y + 34 * max(k, .85)), INK, size=size)
-        ex, ey = lay.exit_door
-        # drawn over the people, like a sign hanging from the ceiling
-        self._exit_sign = pygame.Surface((170, 46) if not compact else (92, 70), pygame.SRCALPHA)
-        surf, full = self._exit_sign, surf
-        r = pygame.Rect(0, 0, *((170, 46) if not compact else (92, 70)))
-        self._exit_pos = (R.right - 6 - r.w, ey - 54 * k - r.h)
-        pygame.draw.rect(surf, PAX_DONE, r, border_radius=6)
-        pygame.draw.rect(surf, (255, 255, 255), r, 2, border_radius=6)
-        if compact:                                                          # the number above the word
-            step_title(surf, f, 6, "", (r.centerx + 5, r.y + 21), size=24, anchor="center")
-            blit_text(surf, f, L["z6"], (r.centerx, r.bottom - 17), 24, (255, 255, 255), True, "center")
         else:
-            step_title(surf, f, 6, L["z6"], (r.x + 8, r.centery), (255, 255, 255), size=26)
+            pos, anchor = ((R.cx, R.y + 62), "midtop") if lay.two else ((R.right - 40, R.y + 26), "topright")
+            blit_text(surf, f, L["airside"], pos, 44 if not lay.two or lay.carts_per_flight <= 4 else 30, (150, 158, 172), True, anchor)
+        one_belt = len(lay.stadium) == 1
+        x = (e if compact else max(lay.entrance_x.values())) + lay.belt_w / 2
+        title = blit_text(surf, f, L["hall"], (x + 18 * k, hall.y + 12), 24 if compact else 30 if one_belt else 28, (128, 124, 112), True)
 
-        surf = full
+        # the steps: B1 to B4 for the bags, P1 to P4 for the passengers; each next to what it names
+        size = 28 if not compact else 24
+        self._steps = []
+
+        def step(code, key, x, y, anchor="midleft", sign=False):
+            img = step_label(f, code, L[key], size, sign)
+            self._steps.append((img, img.get_rect(**{anchor: (round(x), round(y))})))
+
+        tail, road = st["nose"] + st["length"], lay.lane_back - 34 * k
+        bays = max(st["bays"])
+        if not compact:
+            step("B1", "b1", R.x + (40 if not lay.two else 66), R.y + (36 if not lay.two else 82))
+            step("B2", "b2", st["pile"][0] + (20 if not lay.two else -8), st["pile"][1] - 38)
+            step("B3", "b3", bays + (48 if not lay.two else 38), road - 30)
+            step("P1", "p1", door + 28, w.y - 24)
+        elif lay.two:
+            step("B1", "b1", st["nose"] + 0.62 * st["length"], R.y + 64)
+            step("B2", "b2", tail + 6, R.y + 100)
+            step("B3", "b3", R.cx + 28, R.y + 100)
+            step("P1", "p1", R.cx, R.y + 24, "center")
+        else:
+            step("B1", "b1", R.x + 24, R.y + 30)
+            step("B2", "b2", tail + 14, R.y + 92)
+            step("B3", "b3", bays + 26, road - 24)
+            step("P1", "p1", door + 20, w.y - 22)
+        step("P2", "p2" if not compact else "p2_short", lay.zones["passport"].right - 8, hall.y + 34 * max(k, 0.85), "midright")
+        ring = next(iter(lay.stadium.values()))
+        top = ring.cy - ring.half_h - lay.ring[-1] - (34 if not compact else 28)
+        if compact and not one_belt:
+            step("P3", "p3_short", lay.zones["passport"].right + 6, top - 6)
+        elif one_belt:
+            x = lay.zones["passport"].right + 8 if compact else ring.cx - ring.half_w + 20
+            step("P3", "p3" if not compact else "p3_short", x, top)
+        else:
+            step("P3", "p3", e + lay.belt_w / 2 + 40, top + 4)
+        step("P4", "p4", R.right - 6, lay.exit_door[1] - 54 * k, "bottomright", sign=True)
+        if compact:                                                        # no room beside the pile: a line leads to it
+            r, (px, py) = self._steps[1][1], st["pile"]
+            x = r.x + 22
+            pygame.draw.line(surf, BAG_ROUTE, (x, r.bottom), (x, py - 16), 3)
+            pygame.draw.circle(surf, BAG_ROUTE, (x, py - 16), 6)
+
+        # what a speech bubble must not hide: the steps, the booths and the legend inside the belts
+        self._keep = [title, *(r for _, r in self._steps)]
+        self._keep += [pygame.Rect(bx - 22 * k, by - lay.booth_h / 2, 84 * k, lay.booth_h) for bx, by in lay.booth_desk]
+        for n, s in enumerate(lay.stadium.values()):
+            w2, h2 = min(s.half_w - lay.belt_w, 300), s.half_h - lay.belt_w
+            if n:                                                          # the legend is in the first belt only
+                self._keep.append(pygame.Rect(s.cx - w2, s.cy - h2, 2 * w2, 80))
+                continue
+            self._keep.append(pygame.Rect(s.cx - w2, s.cy - h2, 2 * w2, 2 * h2))
 
         # the sign above each bag entrance
         for n, (cid, x) in enumerate(lay.entrance_x.items()):
@@ -427,7 +456,7 @@ class Renderer:
         col = self._c(FLIGHT[fi % 4], fi, ASPHALT)
         img = self.sprites.aircraft(st["length"], st["span"], st["body"], col, st["dir"] < 0, fr.holds_open[fi])
         self._put(surf, img, cx, st["cy"])
-        tag(surf, self.fonts, fl["id"], (cx + st["dir"] * st["length"] * 0.02, st["cy"]), color=(255, 255, 255), fill=FLIGHT[fi % 4],
+        tag(surf, self.fonts, fl["id"], (cx + st["dir"] * st["length"] * 0.02, st["cy"]), color=(20, 16, 12), fill=FLIGHT[fi % 4],
             pad=(8, 0))
         if fr.holds_open[fi]:                                               # conveyor ramp, from the hold to the ground
             (x0, y0), (x1, y1) = st["hold_door"], st["pile"]
@@ -452,7 +481,7 @@ class Renderer:
     def _bag(self, surf, b):
         col = self._c(FLIGHT[b.flight % 4], b.flight)
         pulled = b.place == "owner"
-        img = self.sprites.suitcase(col, b.priority and self._c(1, b.flight, 0) == 1 if self.flight_hl is None else b.priority,
+        img = self.sprites.suitcase(col, b.priority,
                                     b.angle if b.place in ("belt", "cart", "feeder") else 0.0, pulled, b.place == "cart")
         self._put(surf, img, b.x, b.y, b.alpha)
 
@@ -487,7 +516,7 @@ class Renderer:
             x, y0, y1 = lay.entrance_x[cid], wall.y + wall.h * 0.5, wall.bottom + 15 * k
             near = min((abs(b.y - y1) for b in fr.bags if b.place == "feeder" and abs(b.x - x) < 5), default=99)
             push = max(0.0, 1 - near / (30 * k))
-            n, w = 6, lay.belt_w + 8 * k
+            n, w = 7, lay.belt_w + 8 * k
             for j in range(n):
                 a = x - w / 2 + w * j / n
                 lift = push * (10 + 4 * math.sin(j * 2.2)) * k
@@ -503,13 +532,16 @@ class Renderer:
         size = 34 if not compact else 24
         inner = st.half_h - self.lay.belt_w
         y = st.cy - inner + (36 if not compact else 24)
-        name = L["z4"] if one else L["belt"].format(n=cid)
-        step_title(surf, f, 4, name, (st.cx, y), INK, size=size, anchor="center")
+        name = L["b4"] if one else L["belt"].format(n=cid)
+        img = step_label(f, "B4", name, size - 4 if not compact else 24)
+        surf.blit(img, img.get_rect(center=(st.cx, y)))
         y += 40 if not compact else 32
         text = (L["belt_full"] if full and st.half_w > 130 else L["full"] if full else
                 L["on_belt_1" if n == 1 else "on_belt_n"] if st.half_w > 130 else "{n} / {cap}").format(n=n, cap=cap)
         blit_text(surf, f, text, (st.cx, y), 26 if not compact else 24, (200, 24, 30) if full else INK, full, "center")
         scale = lambda j, x, yy: self._put(surf, self.sprites.person(wait_color(WAIT_FULL_S * j / 4)), x, yy)
+        if cid != next(iter(self.lay.stadium)):
+            return                                                         # one legend is enough
         if st.half_w < 170:                                                # narrow belt: the scale is a small column
             for j in (0, 2, 4):
                 y += 38
@@ -521,7 +553,7 @@ class Renderer:
             blit_text(surf, f, "0 min", (st.cx - 72, y + 36), 24, INK, anchor="midright")
             blit_text(surf, f, "20 min", (st.cx + 72, y + 36), 24, INK, anchor="midleft")
             blit_text(surf, f, L["wait_time"], (st.cx, y + 68), 24, INK, anchor="center")
-        else:                                                              # colour scale: people from yellow to red
+        else:                                                              # colour scale: people from blue to red
             y += 48
             m = 5
             gap = 34 * self.k
@@ -538,22 +570,28 @@ class Renderer:
             if fr.flights_visible[fi] and fr.hold_left[fi] and not lay.compact:
                 st = lay.stand[fl["id"]]
                 tag(surf, self.fonts, L["hold_n"].format(n=fr.hold_left[fi]),
-                    (st["nose"] + st["dir"] * 0.86 * st["length"], st["cy"] - 92), fill=ASPHALT, alpha=235)
+                    (st["nose"] + st["dir"] * 0.86 * st["length"], st["cy"] - 64), fill=ASPHALT, alpha=235)
         if not lay.compact:
+            told = []
             for c in fr.carts:
                 if c.load and c.moving and c.wagons[0][1] > lay.lane_out - 12:
                     x, y, _ = c.wagons[0]
-                    tag(surf, self.fonts, L["bags_n"].format(n=c.load), (x, y - 44), fill=(15, 23, 42), alpha=220)
+                    if all(abs(x - other) > 170 for other in told):            # two trains side by side: one number
+                        tag(surf, self.fonts, L["bags_n"].format(n=c.load), (x, y - 58), fill=(15, 23, 42), alpha=220)
+                        told.append(x)
         for cid, n in fr.hall_waiting.items():
             if n >= 4:
                 _, y = lay.feeder(cid)[0]
                 x = (lay.hall_pile(cid, 0)[0] + lay.hall_pile(cid, 7)[0]) / 2
-                if lay.pile_aside(cid):                                     # below it, not over the aircraft
-                    tag(surf, self.fonts, L["pile_n"].format(n=n), (x, y + 24), fill=(15, 23, 42), alpha=220)
-                    continue
-                rows = (min(n, lay.HALL_PILE_MAX) - 1) // 8
-                tag(surf, self.fonts, L["pile_n" if not lay.compact else "pile_short"].format(n=n),
-                    (x, y - (86 + rows * 17) * k - 14), fill=(15, 23, 42), alpha=220)
+                top = min((b.y for b in fr.bags if b.place == "pile" and abs(b.x - lay.hall_pile(cid, 0)[0]) < 220 * k),
+                          default=lay.hall_pile(cid, 0)[1])
+                x = (lay.hall_pile(cid, 0)[0] + lay.hall_pile(cid, lay._pile(cid)[2] - 1)[0]) / 2
+                text, y = L["pile_n" if not lay.compact else "pile_short"].format(n=n), top - 24 * k - 18
+                half = self.fonts.render(text, MIN_TEXT, TEXT, True).get_width() / 2 + 12
+                for _, r in self._steps:                                    # beside a step label, never on it
+                    if abs(y - r.centery) < r.h and x - half < r.right + 8 and x > r.centerx:
+                        x = r.right + 8 + half
+                tag(surf, self.fonts, text, (x, y), fill=(15, 23, 42), alpha=220)
 
     def _longest_wait(self, surf, fr: Frame):
         """In words, above the reddest passenger: « attend depuis 12 min »."""
@@ -564,25 +602,29 @@ class Renderer:
         k, f = self.k, self.fonts
         text = self.L["waits_for"].format(n=int(p.wait_s // 60))
         col = wait_color(p.wait_s)
-        dark = p.wait_s < 840
-        w, h = f.render(text, 26 if not self.lay.compact else 24, TEXT, True).get_size()
+        ink = INK if 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2] > 118 else (255, 255, 255)
+        size = 26 if not self.lay.compact else 24
+        w, h = f.render(text, size, TEXT, True).get_size()
         w, h = w + 24, h + 12
         R, hall = self.lay.rect, self.lay.zones["hall"]
+        places = []                             # above or below, centred or to one side: the place that hides the least
         st = next(s for s in self.lay.stadium.values() if abs(p.x - s.cx) <= s.half_w + self.lay.lane)
-        above = p.y < st.cy + st.half_h * 0.6
-        x = min(max(p.x - w / 2, self.lay.zones["passport"].x + 6), R.right - w - 16)
-        y = p.y - 26 * k - 14 - h if above else p.y + 24 * k + 12
-        y = min(max(y, hall.y + 4), hall.bottom - h - 4)
-        box = pygame.Rect(x, y, w, h)
-        sign = pygame.Rect(self._exit_pos, self._exit_sign.get_size())
-        if box.colliderect(sign):
-            box.right = max(sign.left - 8, int(p.x) + 24)
+        out = p.y < st.cy + st.half_h * 0.6                                # first choice: away from the belt
+        for over in (out, not out):
+            for share in (0.5, 0.12, 0.88):
+                x = min(max(p.x - w * share, R.x + 6), R.right - w - 16)
+                y = p.y - 26 * k - 14 - h if over else p.y + 24 * k + 12
+                if hall.y + 4 <= y <= hall.bottom - h - 4:
+                    r = pygame.Rect(x, y, w, h)
+                    hidden = sum(c.w * c.h for c in (r.clip(o) for o in self._keep))
+                    places.append((hidden, len(places), over, r))
+        _, _, above, box = min(places, key=lambda q: q[:2])
         ty = box.bottom - 1 if above else box.top + 1
         pygame.draw.polygon(surf, (255, 255, 255), [(p.x - 13, ty), (p.x + 13, ty), (p.x, p.y + (-17 if above else 17) * k)])
         pygame.draw.rect(surf, (255, 255, 255), box.inflate(6, 6), border_radius=11)
         pygame.draw.polygon(surf, col, [(p.x - 9, ty), (p.x + 9, ty), (p.x, p.y + (-20 if above else 20) * k)])
         pygame.draw.rect(surf, col, box, border_radius=9)
-        blit_text(surf, f, text, box.center, 26 if not self.lay.compact else 24, INK if dark else (255, 255, 255), True, "center")
+        blit_text(surf, f, text, box.center, size, ink, True, "center")
 
     # ---- a clicked passenger
 
@@ -599,7 +641,7 @@ class Renderer:
         for b in (b for b in fr.bags if b.owner == i):
             if me is not None:
                 pygame.draw.line(surf, PAX_ROUTE, (me.x, me.y), (b.x, b.y), 3)
-            pygame.draw.circle(surf, PAX_ROUTE, (b.x, b.y), 22 * k, 4)
+            pygame.draw.circle(surf, PAX_ROUTE, (b.x, b.y), 28 * k, 4)
         if me is not None:
             pygame.draw.circle(surf, PAX_ROUTE, (me.x, me.y), 26 * k, 5)
         self._tooltip(surf, fr, me)
@@ -653,7 +695,9 @@ class Renderer:
         for x, y, _ in fr.loaders:
             self._put(surf, self.sprites.person((234, 88, 12), vest=True), x, y)
         for x, y in self.lay.booth_desk:
-            self._put(surf, self.sprites.person((30, 64, 120)), x + 11 * self.k, y)
+            self._put(surf, self.sprites.person((147, 197, 253)), x + 18 * self.k, y)
+            if self.lay.booth_h >= 30:
+                blit_text(surf, self.fonts, str(self.lay.booth_desk.index((x, y)) + 1), (x + 47 * self.k, y), 24, TEXT, True, "center")
         for cid, st in self.lay.stadium.items():
             cap = next(c["capacity_bags"] for c in self.scene.carousels if str(c["id"]) == cid)
             self._belt_label(surf, cid, st, fr.belt_load.get(cid, 0), cap)
@@ -661,7 +705,8 @@ class Renderer:
             self._bag(surf, b)
         for p in sorted(fr.pax, key=lambda p: (p.kind == "wait", p.wait_s)):              # the longest waits on top
             self._put(surf, self.sprites.person(self._c(self.pax_color(p), p.flight)), p.x, p.y, p.alpha)
-        surf.blit(self._exit_sign, self._exit_pos)
+        for img, r in self._steps:
+            surf.blit(img, r)
         self._counts(surf, fr)
         self._longest_wait(surf, fr)
         if self.selected is not None:

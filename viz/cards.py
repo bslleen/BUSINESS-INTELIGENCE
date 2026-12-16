@@ -19,7 +19,7 @@ from baggage.findings import load_compare
 
 from .labels import NAMES
 from .projector import SIZE, SOFT, BigFonts, fit_text, number
-from .render import BG, BORDER, FLIGHT, GOLD, GREEN, PANEL, RED, TEXT, TITLE, blit_text
+from .render import BG, BORDER, ACCENT, GOLD, GREEN, PANEL, RED, TEXT, TITLE, blit_text
 
 @dataclass
 class Row:
@@ -196,7 +196,7 @@ def title_card(story: Story) -> pygame.Surface:
     surf.fill(BG)
     blit_text(surf, f, "Modélisation et simulation", (SIZE[0] / 2, 150), 34, TITLE, anchor="midtop")
     y = _paragraph(surf, f, story.title, 240, 88, TEXT, bold=True)
-    pygame.draw.rect(surf, FLIGHT[0], (SIZE[0] / 2 - 90, y + 14, 180, 6), border_radius=3)
+    pygame.draw.rect(surf, ACCENT, (SIZE[0] / 2 - 90, y + 14, 180, 6), border_radius=3)
     y = _paragraph(surf, f, story.scenario, y + 76, 40, SOFT, max_w=1400)
     blit_text(surf, f, "Question", (SIZE[0] / 2, y + 70), 34, TITLE, anchor="midtop")
     _paragraph(surf, f, story.question, y + 124, 58, GOLD, bold=True)

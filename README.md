@@ -3,7 +3,7 @@
 ![Animated baseline: bags go from the aircraft through the wall to the belt, passengers wait around it](report/figures/demo_baseline.gif)
 
 *Top: the airside, where bags leave the aircraft. Bottom: the baggage hall. People waiting
-for a bag turn from yellow to red (20 min); green ones leave with their suitcase.*
+for a bag turn from blue to red (20 min); green ones leave with their suitcase.*
 
 Discrete-event simulation (SimPy) of an airport baggage claim, from the aircraft's
 arrival to the passenger leaving with their bags. Project for the *Modélisation et

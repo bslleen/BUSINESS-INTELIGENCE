@@ -28,6 +28,8 @@ PICK_S = 9.0                # a picked bag slides off the belt to its owner
 EXIT_WALK_S = 70.0          # then the owner walks to the exit
 FEED_S = 12.0               # a bag rides the short conveyor through the wall, until it is on the belt
 RAMP_S = 9.0                # a bag comes down the ramp of the aircraft, until it is on the ground
+LIFT_S = 5.0                # a loader carries a bag from the pile to the conveyor
+REST_S = 25.0               # an unloaded bag stays at least this long on the pile by the aircraft, if its cart is still there
 LOAD_S = 6.0                # a bag goes from the ground to its wagon
 WAGON_BAGS = 8              # bags drawn on each of the two wagons
 INF = float("inf")
@@ -54,7 +56,7 @@ class BagDraw:
     priority: bool
     on_belt: bool
     alpha: float = 1.0
-    place: str = ""          # ramp | ground | cart | pile | feeder | belt | owner
+    place: str = ""          # ramp | ground | cart | pile | lift | feeder | belt | owner
     index: int = -1          # bag index in Scene.b_ids
     owner: int = -1          # passenger index of its owner
 
@@ -157,18 +159,23 @@ class Scene:
         self.p_path_out = [L.walk_out(self.p_spot[i], self.p_carousel[i]) if self.p_spot[i] else None
                            for i in range(n)]
 
+    _nearby = sorted(((s, r) for s in range(-24, 25) for r in (0, 1)), key=lambda c: abs(c[0]) + 3 * c[1])
+
     def _waiting_spots(self, belt_m: np.ndarray) -> list:
-        """Everyone stands at their own belt position, in the first row where nobody is in the way."""
+        """Everyone stands at the edge of the belt, as near as possible to their own position:
+        in the first row, or one row behind (a step aside of 13 px costs 1, the second row 3)."""
         L, spots, rows = self.layout, [None] * len(self.p_ids), {}
         for i in np.argsort(self.p_car, kind="stable"):
             if self.p_nbags[i] == 0:
                 continue
             c = self.p_carousel[i]
-            for row in range(len(L.ring)):
-                spot = L.belt_spot(c, belt_m[i], row)
-                if all(math.dist(spot, s) > 25 * L.k or self.p_exit[j] + PICK_S < self.p_car[i]
-                       for j, s in rows.get(c, [])):
+            taken = [s for j, s in rows.get(c, []) if self.p_exit[j] + PICK_S >= self.p_car[i]]
+            for step, row in self._nearby:
+                spot = L.belt_spot(c, belt_m[i] + step * 13 * L.k / L.stadium[c].perimeter * L.stadium[c].belt_length_m, row)
+                if all(math.dist(spot, s) > 25 * L.k for s in taken):
                     break
+            else:
+                spot = L.belt_spot(c, belt_m[i])
             spots[i] = spot
             rows.setdefault(c, []).append((i, spot))
         return spots
@@ -203,9 +210,26 @@ class Scene:
         for _, grp in pd.Series(self.b_owner).groupby(self.b_owner):
             for k, i in enumerate(grp.index):
                 self.b_owner_rank[i] = k
+        # piles: each bag keeps its place until it leaves
+        rest = np.maximum(self.b_oncart, np.minimum(self.b_unl + REST_S, self.b_dep - LOAD_S))
+        self.b_lift = np.where(np.isfinite(rest), rest, self.b_oncart)         # leaves the pile by the aircraft
+        self.b_feed = np.maximum(self.b_hall, self.b_belt - FEED_S - LIFT_S)   # leaves the pile by the belt
+        self.b_ground_slot = self._places(self.b_flight, self.b_unl, self.b_lift)
+        self.b_pile_slot = self._places(self.b_carousel, self.b_hall, self.b_feed)
         st = self.layout.stadium
         self.b_speed = np.array([st[c].speed_mps for c in self.b_carousel])
         self.b_length = np.array([st[c].belt_length_m for c in self.b_carousel])
+
+    @staticmethod
+    def _places(pile, start, end) -> np.ndarray:
+        """Lowest free place of each bag in its pile, from ``start`` to ``end``."""
+        places, busy = np.zeros(len(start), dtype=int), {}
+        for i in np.argsort(start, kind="stable"):
+            until = busy.setdefault(pile[i], [])
+            free = next((n for n, t in enumerate(until) if t <= start[i]), len(until))
+            until[free:free + 1] = [end[i]]
+            places[i] = free
+        return places
 
     def _build_carts(self, ev):
         ce = ev[ev["entity"] == "cart"]
@@ -276,7 +300,7 @@ class Scene:
             return x, y + dist, math.pi / 2                            # parked: the train stands above the road, facing down
 
         x, y, ang = at(d)
-        wagons = [at(d - (42 + 46 * j) * k) for j in range(2)]
+        wagons = [at(d - (56 + 67 * j) * k) for j in range(2)]
         return CartDraw(x, y, ang, 0, cart["flight"], moving, wagons)
 
     def frame(self, t: float, dt: float | None = None) -> Frame:
@@ -327,7 +351,9 @@ class Scene:
                     continue
                 path, u = self.p_path_out[i], smoothstep(max(since, 0.0) / EXIT_WALK_S)
                 x, y = path.point_at(u)
-                fr.pax.append(PaxDraw(x, y, "leave", 0.0, min(1.0, (1 - u) / 0.03 + 0.2), f, i, path.angle_at(u)))
+                near = 45 * self.layout.k / max(path.length, 1.0)          # they turn gradually: the suitcase follows
+                (xa, ya), (xb, yb) = path.point_at(u - near), path.point_at(u + near)
+                fr.pax.append(PaxDraw(x, y, "leave", 0.0, 1.0, f, i, math.atan2(yb - ya, xb - xa)))
                 continue
             if dt is not None and kind in ("queue", "booth"):
                 px, py = self._smooth.get(i, (x, y))
@@ -364,13 +390,15 @@ class Scene:
                 hold_left[f] += 1
                 bag_counts["in_hold"] += 1
                 if t > self.b_unl[i] - RAMP_S:
-                    add(*slide(st["hold_door"], st["pile"], (t - self.b_unl[i]) / RAMP_S + 1), 0.0, "ramp")
-            elif t < self.b_oncart[i]:                                 # on the ground by the aircraft
-                n = ground_rank[f]
+                    u, slot = (t - self.b_unl[i]) / RAMP_S + 1, self._ground(f, i)
+                    add(*(slide(st["hold_door"], st["pile"], u / 0.7) if u < 0.7 else slide(st["pile"], slot, u / 0.3 - 0.7 / 0.3)), 0.0, "ramp")
+            elif t < self.b_lift[i]:                                 # on the ground by the aircraft
                 ground_rank[f] += 1
                 bag_counts["on_carts"] += 1
-                if n < 24:                                             # 4 x 6 grid
-                    add(*self._ground(st, n), 0.0, "ground")
+                if t >= self.b_oncart[i]:                              # already assigned to a cart: counted in its load
+                    cart_pos[self.b_cart[i]].load += 1
+                if self.b_ground_slot[i] < L.GROUND_PILE[0] * L.GROUND_PILE[1]:
+                    add(*self._ground(f, i), 0.0, "ground")
             elif t < self.b_hall[i]:                                   # on a cart
                 cid = self.b_cart[i]
                 cart_pos[cid].load += 1
@@ -380,22 +408,24 @@ class Scene:
                     continue
                 cx, cy, ang = cart_pos[cid].wagons[s // WAGON_BAGS]
                 col, row = s % WAGON_BAGS % 4, s % WAGON_BAGS // 4
-                ox, oy = (-13.5 + col * 9) * k, (-6 + row * 12) * k
+                ox, oy = (-21 + col * 14) * k, (-9 + row * 17) * k
                 ca, sa = math.cos(ang), math.sin(ang)
                 x, y = cx + ox * ca - oy * sa, cy + ox * sa + oy * ca
-                if t < self.b_oncart[i] + LOAD_S:
-                    x, y = slide(st["pile"], (x, y), (t - self.b_oncart[i]) / LOAD_S)
+                if t < self.b_lift[i] + LOAD_S:
+                    x, y = slide(self._ground(f, i), (x, y), (t - self.b_lift[i]) / LOAD_S)
                 add(x, y, ang, "cart")
             elif t < self.b_belt[i]:                                   # waiting to be put on the belt
                 c = self.b_carousel[i]
                 bag_counts["on_carts"] += 1
-                n = hall_rank.get(c, 0)
-                hall_rank[c] = n + 1
+                hall_rank[c] = hall_rank.get(c, 0) + 1
+                n = int(self.b_pile_slot[i])
                 if t > self.b_belt[i] - FEED_S:                        # on the short conveyor, through the wall
                     (x0, y0), (x1, y1) = L.feeder(c)
                     u = (t - self.b_belt[i]) / FEED_S + 1
                     add(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, math.pi / 2, "feeder")
-                elif n < L.HALL_PILE_MAX:
+                elif t > self.b_feed[i]:                               # a loader carries it to the conveyor
+                    add(*slide(L.hall_pile(c, min(n, L.hall_pile_max(c) - 1)), L.feeder(c)[0], (t - self.b_feed[i]) / LIFT_S), 0.0, "lift")
+                elif n < L.hall_pile_max(c):
                     add(*L.hall_pile(c, n), 0.0, "pile")
             elif t < self.b_pick[i]:                                   # on the belt: exact analytic position
                 c = self.b_carousel[i]
@@ -411,12 +441,14 @@ class Scene:
                     continue
                 n = int(self.b_owner_rank[i])
                 since = t - self.p_exit[me.index] - PICK_S
+                beside = me.x + (23 + 18 * n) * k, me.y + 4 * k
                 if me.kind == "leave" and since > 0:                   # pulled behind
-                    back = (20 + 15 * n) * k
-                    side = abs(math.sin(me.heading)) * 17 * k          # to the side when walking up or down: the person stays visible
-                    x, y = me.x - math.cos(me.heading) * back + side, me.y - math.sin(me.heading) * (back - 14 * k) + 7 * k
+                    back = (26 + 20 * n) * k
+                    side = abs(math.sin(me.heading)) * 25 * k          # to the side when walking up or down: the person stays visible
+                    x, y = me.x - math.cos(me.heading) * back + side, me.y - math.sin(me.heading) * (back - 22 * k) + 4 * k
+                    x, y = slide(beside, (x, y), since / 6)            # the suitcase swings round as its owner sets off
                 else:
-                    x, y = me.x + (17 + 13 * n) * k, me.y + 7 * k
+                    x, y = beside
                 if t < self.b_pick[i] + PICK_S:
                     c = self.b_carousel[i]
                     x_m = ((self.b_pick[i] - self.b_belt[i]) * self.b_speed[i]) % self.b_length[i]
@@ -435,22 +467,23 @@ class Scene:
                 continue
             st = L.stand[f["id"]]
             (px, py), bays = st["pile"], st["bays"]
-            to = bays[0] - st["dir"] * 20 * k
+            px += st["dir"] * 150 * k
+            to = bays[0] - st["dir"] * 30 * k
             for a in range(self.agents_per_flight):                    # back and forth between the ramp and the carts
                 u = 0.5 + 0.5 * math.sin(t * 0.25 + a * 2.1)
-                fr.agents.append((px + (to - px) * u, py + (22 - 16 * (a % 4)) * k))
+                fr.agents.append((px + (to - px) * u, py + (2 + 17 * (a % 4)) * k))
         for c in self.carousels:
             cid = str(c["id"])
             (x, y), _ = L.feeder(cid)
             for n in range(self.loaders_per_carousel):
                 blocked = any(s <= t < e for s, e in self.blocks.get(f"L{cid}-{n + 1}", []))
                 side = -1 if n % 2 == 0 else 1
-                fr.loaders.append((x + side * 34 * k, y - 8 * k - (n // 2) * 30 * k, blocked))
+                fr.loaders.append((x + side * 50 * k, y + 4 * k - (n // 2) * 30 * k, blocked))
         return fr
 
-    def _ground(self, st: dict, n: int) -> tuple[float, float]:
-        x, y = st["pile"]
-        return x + st["dir"] * (n % 6) * 14 * self.layout.k, y + min(n // 6, 3) * 14 * self.layout.k
+    def _ground(self, flight: int, bag: int) -> tuple[float, float]:
+        cols, rows = self.layout.GROUND_PILE
+        return self.layout.ground_pile(self.flights[flight]["id"], min(int(self.b_ground_slot[bag]), cols * rows - 1))
 
     # ------------------------------------------------------------------ series for the HUD charts
 

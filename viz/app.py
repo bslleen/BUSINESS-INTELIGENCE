@@ -204,8 +204,8 @@ class App:
         if r and (self.help or self.intro_left > 0):
             from .render import tag
 
-            tag(self.screen, v.fonts, v.L["keys"], (12, self.screen.get_height() - 12), 24,
-                anchor="bottomleft", bold=False)
+            tag(self.screen, v.fonts, v.L["keys"], (self.screen.get_width() - 12, 196), 24,
+                anchor="topright", bold=False)            # on the empty asphalt: it hides no explanation
         self.last_frame = fr
         if self.debug and r:
             self.hud.draw_debug(self.screen, fr, self.clock.get_fps(), self.frame_ms, self.controls.mouse)

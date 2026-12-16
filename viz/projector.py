@@ -15,7 +15,7 @@ from .hud import (Hud, caption_at, caption_or_title, intro, key_moments, number,
 from .interpolate import Scene
 from .labels import labels
 from .layout import HALVES
-from .render import (AMBER, BG, BORDER, FLIGHT, GREEN, MIN_TEXT, RED, SIZE, SOFT, TEXT, TITLE, Fonts, Renderer,
+from .render import (AMBER, BG, BORDER, ACCENT, FLIGHT, GREEN, MIN_TEXT, RED, SIZE, SOFT, TEXT, TITLE, Fonts, Renderer,
                      blit_text, fit_text, tag)
 
 __all__ = ["SIZE", "MIN_TEXT", "BigFonts", "number", "fit_text", "SOFT", "SingleView", "CompareView"]
@@ -43,7 +43,7 @@ class SingleView:
         if self.renderer.flight_hl is not None:
             fi = self.renderer.flight_hl
             tag(surf, self.fonts, self.L["highlight"].format(flight=self.scene.flights[fi]["id"]),
-                (SIZE[0] / 2, Hud.H + 30), 28, fill=FLIGHT[fi % 4])
+                (SIZE[0] / 2, Hud.H + 30), 28, (20, 16, 12), FLIGHT[fi % 4])
         if intro_alpha > 0:
             intro(surf, self.fonts, self.scene, self.L, intro_alpha)
         self.hud.draw(surf, fr, speed, paused)
@@ -76,7 +76,7 @@ class CompareView:
             r.draw(surf, scene.frame(t, dt))
             if intro_alpha > 0:
                 intro(surf, self.fonts, scene, self.L, intro_alpha)
-            pygame.draw.rect(surf, FLIGHT[0], (R.x + 12, 8, 50, 50), border_radius=10)
+            pygame.draw.rect(surf, ACCENT, (R.x + 12, 8, 50, 50), border_radius=10)
             blit_text(surf, self.fonts, "AB"[n], (R.x + 37, 34), 36, TEXT, True, "center")
             caption_or_title(surf, self.fonts, pygame.Rect(R.x + 76, 8, R.w - 88, 50), caption_at(self.moments[n], t, speed),
                              self.titles[n], 34)
@@ -87,7 +87,7 @@ class CompareView:
         bar = pygame.Rect(0, y, SIZE[0], 5)
         pygame.draw.rect(surf, BORDER, bar)
         bar.width = int(SIZE[0] * min(max(t, 0) / max(self.end_time, 1), 1))
-        pygame.draw.rect(surf, FLIGHT[0], bar)
+        pygame.draw.rect(surf, ACCENT, bar)
         blit_text(surf, f, short_clock(t), (40, y + 20), 78, TEXT, True)
         blit_text(surf, f, L["clock_sub"], (44, y + 106), 26, SOFT)
         blit_text(surf, f, L["paused"] if paused else f"×{speed:.0f}", (268, y + 106), 26, AMBER if paused else TITLE, paused, "topright")
