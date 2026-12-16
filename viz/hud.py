@@ -1,19 +1,18 @@
-"""Side panel: clock, mini-charts (last 30 sim-minutes), counters, flights, legend
-with the wait colour scale, controls; plus the debug overlay (G)."""
+"""What is written over the map: the clock and counters, the caption of each key
+moment, the introduction of the first seconds, the optional charts (C) and the
+debug overlay (G)."""
 
 from __future__ import annotations
 
-import numpy as np
 import pygame
 
-from baggage.names import scenario_label
-
 from .interpolate import Frame, Scene
-from .labels import one_decimal
-from .render import (AMBER, BORDER, FLIGHT, GOLD, GREEN, HEAT, MUTED, PANEL, PAX_QUEUE, PAX_WALK, RED, TEXT,
-                     TITLE, aa_circle, blit_text, hexblend, small_caps)
+from .render import (AMBER, BG, BORDER, FLIGHT, GOLD, INK, PANEL, SOFT, TEXT, TITLE, arrow, blit_text, fit_text, tag)
+from .sprites import mix
 
 WINDOW_S = 30 * 60
+CAPTION_S = 3.0                # seconds on screen
+INTRO_S = 5.0
 
 
 def fmt_clock(t: float) -> str:
@@ -21,203 +20,164 @@ def fmt_clock(t: float) -> str:
     return f"T+{t // 3600:02d}:{t % 3600 // 60:02d}:{t % 60:02d}"
 
 
-class Hud:
-    CHARTS = [("waiting", "chart_waiting", AMBER), ("belt", "chart_belt", FLIGHT[0]), ("queue", "chart_queue", PAX_QUEUE)]
+def short_clock(t: float) -> str:
+    """12:34, minutes and seconds after the arrival of the aircraft."""
+    t = max(int(t), 0)
+    return f"{t // 60:02d}:{t % 60:02d}"
 
-    def __init__(self, scene: Scene, fonts, labels: dict):
-        self.scene, self.fonts, self.L = scene, fonts, labels
-        self.rect = scene.layout.zones["hud"]
-        self.first_last = scene.first_last_bag()
-        self.targets = scene.trace.meta["config"]["targets"]
+
+def number(x: float, lang: str, digits: int = 1, sign: bool = False) -> str:
+    """French decimal comma, true minus sign, no '-0.0'."""
+    txt = f"{round(x, digits) + 0.0:{'+' if sign else ''}.{digits}f}".replace("-", "−")
+    return txt.replace(".", ",") if lang == "fr" else txt
+
+
+def key_moments(scene: Scene, L: dict) -> list[tuple[float, str]]:
+    """(time, sentence) of the story, from the trace."""
+    out = []
+    for fl, t in zip(scene.flights, scene.f_on_blocks):
+        out.append((float(t), L["ev_landed"] if len(scene.flights) == 1 else L["ev_landed_n"].format(flight=fl["id"])))
+    first = min(t for t, _ in scene.first_last_bag())
+    if first < float("inf"):
+        out.append((first, L["ev_first"]))
+        t, n = scene.peak_wait()
+        out.append((t, L["ev_peak" if len(scene.carousels) == 1 else "ev_peak_n"].format(n=n)))
+        picked = scene.b_pick[scene.b_pick < float("inf")]
+        if len(picked):
+            out.append((float(picked.max()), L["ev_last"]))
+    return sorted(out)
+
+
+def caption_at(moments, t: float, speed: float) -> str | None:
+    """The sentence of the latest moment, during CAPTION_S seconds of real time."""
+    now = [text for tt, text in moments if tt <= t < tt + CAPTION_S * max(speed, 1)]
+    return now[-1] if now else None
+
+
+def caption_or_title(surf, fonts, rect: pygame.Rect, caption: str | None, title: str, size: int):
+    """The title of the scene, replaced by a bright band while a caption is on."""
+    if caption:
+        pygame.draw.rect(surf, GOLD, rect, border_radius=10)
+        fit_text(surf, fonts, caption, rect.center, size, INK, rect.w - 24, True, "center")
+    else:
+        fit_text(surf, fonts, title, rect.center, size, SOFT, rect.w - 10, True, "center")
+
+
+def callout(surf, fonts, text, at, target, size=30):
+    """A label and an arrow to what it names."""
+    r = tag(surf, fonts, text, at, size, INK, GOLD, pad=(18, 10))
+    x = min(max(target[0], r.left + 20), r.right - 20)
+    start = (x, r.bottom + 2) if target[1] > r.bottom else (x, r.top - 2) if target[1] < r.top else \
+        (r.right + 2, r.centery) if target[0] > r.right else (r.left - 2, r.centery)
+    arrow(surf, BG, start, target, 13, 32)
+    arrow(surf, GOLD, start, target, 7, 25)
+
+
+def intro(surf, fonts, scene: Scene, L: dict, alpha: float = 1.0):
+    """The map explained in a few words, for someone who has never seen it."""
+    lay = scene.layout
+    R, k = lay.rect, lay.k
+    layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+    pygame.draw.rect(layer, (8, 12, 22, 105), pygame.Rect(*R.tuple()))
+    cid = next(iter(lay.stadium))
+    st, hall = lay.stadium[cid], lay.zones["hall"]
+    size = 34 if not lay.compact else 26
+    e = lay.entrance_x[cid]
+    callout(layer, fonts, L["in_bags"], (e + (200 if not lay.compact else 60) * k, lay.wall_top - 150 * k), (e, lay.wall_bottom + 18 * k), size)
+    callout(layer, fonts, L["in_wait"], (st.cx - (90 if not lay.compact else 0), st.cy + (10 if not lay.compact else 4)),
+            (st.cx - (90 if not lay.compact else 0), st.cy + st.half_h + 34 * k), size)
+    if not lay.compact:
+        plane = lay.stand[scene.flights[0]["id"]]
+        px = plane["nose"] + plane["length"] * 0.5
+        callout(layer, fonts, L["in_plane"], (px + 40, R.y + 320), (px, plane["cy"] + 34), size)
+        callout(layer, fonts, L["in_pass"], (250, hall.y + 190), (lay.booth_desk[0][0] - 10, lay.booth_desk[len(lay.booth_desk) // 2][1]), size)
+        ex, ey = lay.exit_door
+        callout(layer, fonts, L["in_exit"], (ex - 300, ey - 10), (ex - 66, ey - 10), size)
+    if alpha < 1:
+        layer.set_alpha(int(255 * alpha))
+    surf.blit(layer, (0, 0))
+
+
+class Charts:
+    """The three curves of the last 30 simulated minutes (hidden by default)."""
+
+    ROWS = [("queue", "chart_queue", (96, 165, 250)), ("waiting", "chart_waiting", AMBER), ("belt", "chart_belt", (190, 130, 240))]
+
+    def __init__(self, scene: Scene, fonts, L: dict):
+        self.scene, self.fonts, self.L = scene, fonts, L
         # fixed y scale per chart (max over the whole run), so the charts do not rescale while playing
-        self.ymax = {k: max(int(scene.series[k].max()), 1) for k, _, _ in self.CHARTS}
+        self.ymax = {k: max(int(scene.series[k].max()), 1) for k, _, _ in self.ROWS}
 
     @staticmethod
     def window_start(t: float) -> float:
         """The charts show 30 minutes: from T+0 until then, then the last 30 minutes."""
         return max(0.0, t - WINDOW_S)
 
-    # ------------------------------------------------------------------ pieces
+    def draw(self, surf, fr: Frame):
+        z = self.scene.layout.zones["airside"]
+        box = pygame.Rect(z.right - 600, z.y + 12, 584, 352)
+        plate = pygame.Surface(box.size, pygame.SRCALPHA)
+        pygame.draw.rect(plate, (*PANEL, 242), plate.get_rect(), border_radius=12)
+        surf.blit(plate, box)
+        now = {"waiting": fr.counters["pax"]["waiting"], "belt": fr.counters["bags"]["on_belt"],
+               "queue": sum(1 for p in fr.pax if p.kind == "queue")}
+        x, w, h, y = box.x + 20, box.w - 40, 62, box.y + 10
+        g, lo = self.scene.series_t, self.window_start(fr.t)
+        sel = (g >= lo) & (g <= fr.t)
+        for key, label, color in self.ROWS:
+            blit_text(surf, self.fonts, self.L[label], (x, y + 4), 24, SOFT)
+            blit_text(surf, self.fonts, str(now[key]), (x + w, y), 32, color, True, "topright")
+            y += 40
+            pts = [(x + (tt - lo) / WINDOW_S * w, y + h - min(v / self.ymax[key], 1) * h)
+                   for tt, v in [*zip(g[sel], self.scene.series[key][sel]), (fr.t, now[key])]]
+            if len(pts) >= 2:
+                pygame.draw.polygon(surf, mix(PANEL, color, 0.28), [(pts[0][0], y + h), *pts, (pts[-1][0], y + h)])
+                pygame.draw.lines(surf, color, False, pts, 3)
+            pygame.draw.line(surf, BORDER, (x, y + h), (x + w, y + h), 2)
+            y += h + 10
 
-    def _chart(self, surf, x, y, w, h, key, label, color, t, current):
-        f = self.fonts
-        blit_text(surf, f, self.L[label], (x, y), 12, TITLE)
-        blit_text(surf, f, str(current), (x + w, y - 1), 13, TEXT, bold=True, anchor="topright")
-        y += 17
-        area = pygame.Rect(x, y, w, h)
-        pygame.draw.line(surf, BORDER, area.bottomleft, area.bottomright, 1)
-        sc = self.scene
-        g, v = sc.series_t, sc.series[key]
-        lo = self.window_start(t)
-        sel = (g >= max(lo, 0)) & (g <= t)
-        xs, ys = list(g[sel]), list(v[sel])
-        xs.append(t)
-        ys.append(current)
-        if len(xs) >= 2:
-            ymax = self.ymax[key]
-            pts = [(x + (tt - lo) / WINDOW_S * w, y + h - min(val / ymax, 1.0) * h) for tt, val in zip(xs, ys)]
-            poly = [(pts[0][0], y + h), *pts, (pts[-1][0], y + h)]
-            pygame.draw.polygon(surf, hexblend(PANEL, color, 0.28), poly)
-            pygame.draw.lines(surf, color, False, pts, 2)
-            blit_text(surf, f, f"max {ymax}", (x + 2, y - 1), 10, MUTED)
-        return y + h + 9
 
-    def _legend_item(self, surf, x, y, kind, col, text):
-        cx, cy = x + 8, y + 8
-        if kind == "c":
-            aa_circle(surf, cx, cy, 4, col)
-        elif kind == "b":
-            pygame.draw.rect(surf, col, pygame.Rect(cx - 4, cy - 3, 8, 6))
-        elif kind == "p":
-            pygame.draw.rect(surf, FLIGHT[1], pygame.Rect(cx - 4, cy - 3, 8, 6))
-            pygame.draw.rect(surf, GOLD, pygame.Rect(cx - 5, cy - 4, 10, 8), 1)
-        elif kind == "s":
-            aa_circle(surf, cx, cy, 3 if col == GOLD else 4, col)
-        elif kind == "h":
-            for r, u in ((7, 0.25), (5, 0.5), (3, 0.9)):
-                pygame.draw.circle(surf, hexblend(PANEL, HEAT, u), (cx, cy), r)
-        blit_text(surf, self.fonts, text, (x + 26, y), 12, TITLE)
+class Hud:
+    """The top bar of the single view: clock, caption, three large counters."""
 
-    def _wait_scale(self, surf, x, y, w):
-        """Colour scale of the waiting passengers: amber (0 min) to red (20 min and more)."""
-        f = self.fonts
-        blit_text(surf, f, self.L["wait_scale"], (x, y), 12, TITLE)
-        y += 17
-        bar_w = w - 8
-        for k in range(bar_w):
-            pygame.draw.line(surf, hexblend(AMBER, RED, k / (bar_w - 1)), (x + k, y), (x + k, y + 8))
-        for minutes in (0, 5, 10, 15, 20):
-            tx = x + minutes / 20 * (bar_w - 1)
-            pygame.draw.line(surf, MUTED, (tx, y + 9), (tx, y + 12), 1)
-            label = f"{minutes}" + (" min" if minutes == 20 else "")
-            blit_text(surf, f, label, (tx, y + 13), 10, MUTED, anchor="midtop" if minutes not in (0, 20)
-                      else ("topleft" if minutes == 0 else "topright"))
-        return y + 30
+    H = 104
 
-    # ------------------------------------------------------------------ panel
+    def __init__(self, scene: Scene, fonts, L: dict, title: str):
+        self.scene, self.fonts, self.L, self.title = scene, fonts, L, title
+        self.moments = key_moments(scene, L)
+        self.charts = Charts(scene, fonts, L)
 
-    def draw(self, surf, fr: Frame, speed: float, paused: bool, flight_hl: int | None = None,
-             heatmap: bool = False):
-        L, f = self.L, self.fonts
-        x0, y = self.rect.x + 16, self.rect.y + 12
-        w = self.rect.w - 32
-        blit_text(surf, f, L["title"], (x0, y), 17, TEXT, bold=True)
-        y += 22
-        meta = self.scene.trace.meta
-        blit_text(surf, f, f"{scenario_label(meta['scenario'], meta['config']['lang'])} · {L['seed']} {meta['seed']}", (x0, y), 11, MUTED)
-        y += 22
+    def draw(self, surf, fr: Frame, speed: float, paused: bool):
+        f, L, W = self.fonts, self.L, surf.get_width()
+        pygame.draw.rect(surf, BG, (0, 0, W, self.H))
+        blit_text(surf, f, short_clock(fr.t), (28, 6), 62, TEXT, True)
+        blit_text(surf, f, L["clock_sub"], (30, 70), 24, SOFT)
+        blit_text(surf, f, L["paused"] if paused else f"×{speed:.0f}", (222, 28), 28, AMBER if paused else TITLE, paused)
 
-        blit_text(surf, f, fmt_clock(fr.t), (x0, y), 24, TEXT, bold=True)
-        speed_txt = f"×{speed:g}"
-        blit_text(surf, f, L["paused"] if paused else speed_txt, (x0 + w, y + 6), 13,
-                  AMBER if paused else TITLE, bold=paused, anchor="topright")
-        y += 30
-        bar = pygame.Rect(x0, y, w, 3)
-        pygame.draw.rect(surf, BORDER, bar, border_radius=2)
-        done = bar.copy()
-        done.width = int(w * min(fr.t / max(self.scene.end_time, 1), 1))
-        pygame.draw.rect(surf, FLIGHT[0], done, border_radius=2)
-        y += 14
-
-        # ---- mini-charts, last 30 simulated minutes
-        small_caps(surf, f, L["chart_window"], (x0, y))
-        y += 18
-        pc, bc = fr.counters["pax"], fr.counters["bags"]
-        current = {"waiting": pc["waiting"], "belt": bc["on_belt"],
-                   "queue": sum(1 for p in fr.pax if p.kind == "queue")}
-        for key, label, color in self.CHARTS:
-            y = self._chart(surf, x0, y, w, 30, key, label, color, fr.t, current[key])
-        lo = self.window_start(fr.t)
-        blit_text(surf, f, fmt_clock(lo)[2:], (x0, y - 6), 10, MUTED)
-        blit_text(surf, f, fmt_clock(lo + WINDOW_S)[2:], (x0 + w, y - 6), 10, MUTED, anchor="topright")
-        y += 12
-
-        # ---- counters, two columns
-        col2 = x0 + w // 2 + 8
-        small_caps(surf, f, L["passengers"], (x0, y))
-        small_caps(surf, f, L["bags"], (col2, y))
-        y += 17
-        left = [(L[k], pc[k]) for k in ("deplaned", "in_passport", "walking", "waiting", "exited")]
-        right = [(L[k], bc[k]) for k in ("in_hold", "on_carts", "on_belt", "picked")]
-        for r in range(5):
-            if r < len(left):
-                blit_text(surf, f, left[r][0], (x0, y), 11, MUTED)
-                blit_text(surf, f, str(left[r][1]), (col2 - 14, y), 11, TEXT, bold=True, anchor="topright")
-            if r < len(right):
-                blit_text(surf, f, right[r][0].split(" /")[0], (col2, y), 11, MUTED)
-                blit_text(surf, f, str(right[r][1]), (x0 + w, y), 11, TEXT, bold=True, anchor="topright")
-            y += 15
-        y += 8
-
-        # ---- flights
-        small_caps(surf, f, L["flights"], (x0, y))
-        y += 17
-        for fi, fl in enumerate(self.scene.flights):
-            dim = flight_hl is not None and fi != flight_hl
-            aa_circle(surf, x0 + 5, y + 7, 5, hexblend(PANEL, FLIGHT[fi % 4], 0.3 if dim else 1))
-            blit_text(surf, f, f"{fi + 1}  {fl['id']} · {fl['aircraft']} · {fl['n_pax']} pax", (x0 + 16, y), 12,
-                      MUTED if dim else TEXT)
-            y += 16
-            first, last = self.first_last[fi]
-            on = self.scene.f_on_blocks[fi]
-            for label, tt, target in ((L["first_bag"], first, self.targets["first_bag_min"]),
-                                      (L["last_bag"], last, self.targets["last_bag_min"])):
-                if fr.t >= tt:
-                    mins = (tt - on) / 60
-                    col = GREEN if mins <= target else RED
-                    txt = f"{one_decimal(mins, self.scene.lang)} min (≤ {target:g})"
-                else:
-                    col, txt = MUTED, "—"
-                blit_text(surf, f, label, (x0 + 16, y), 11, MUTED)
-                blit_text(surf, f, txt, (x0 + w, y), 11, col, anchor="topright")
-                y += 14
-            y += 4
-        y += 4
-
-        # ---- legend
-        small_caps(surf, f, L["legend"], (x0, y))
-        y += 18
-        y = self._wait_scale(surf, x0, y, w)
-        items = [("c", PAX_WALK, L["lg_walking"]), ("c", PAX_QUEUE, L["lg_queue"]), ("c", GREEN, L["lg_leaving"]),
-                 ("b", FLIGHT[0], L["lg_bag"]), ("p", GOLD, L["lg_priority"]), ("s", GOLD, L["lg_staff"]),
-                 ("s", RED, L["lg_blocked"])]
-        if heatmap:
-            items.append(("h", HEAT, L["heat"]))
-        for kind, col, text in items:
-            self._legend_item(surf, x0, y, kind, col, text)
-            y += 17
-
-        # ---- controls, two columns at the bottom
-        keys = L["keys"]
-        rows = (len(keys) + 1) // 2
-        yb = self.rect.bottom - 10 - 14 * rows
-        pygame.draw.line(surf, BORDER, (x0, yb - 6), (x0 + w, yb - 6), 1)
-        for k, text in enumerate(keys):
-            cx = x0 if k % 2 == 0 else x0 + w // 2 + 14
-            blit_text(surf, f, text, (cx, yb + 14 * (k // 2)), 10, MUTED)
-
-        # ---- flight highlight banner (top of the screen, over the passport zone)
-        if flight_hl is not None:
-            fl = self.scene.flights[flight_hl]
-            txt = L["highlight"].format(flight=fl["id"], n=flight_hl + 1)
-            img = f.render(txt, 13, TEXT, True)
-            hall = self.scene.layout.zones["hall"]
-            r = img.get_rect(topright=(hall.right - 18, hall.y + 10))     # end of the hall's title row
-            pygame.draw.rect(surf, hexblend(PANEL, FLIGHT[flight_hl % 4], 0.45), r.inflate(20, 8), border_radius=6)
-            surf.blit(img, r)
+        pax, bags = fr.counters["pax"]["waiting"], fr.counters["bags"]["on_belt"]
+        longest = max((p.wait_s for p in fr.pax if p.kind == "wait"), default=0)
+        wait = f"{number(self.scene.mean_wait(fr.t), self.scene.lang)} min"
+        x = W - 24
+        for value, label, w, icon in ((wait, L["n_wait"], 230, None), (str(bags), L["n_bags"], 270, "bag"),
+                                      (str(pax), L["n_pax"], 260, longest)):
+            cx = x - w / 2
+            blit_text(surf, f, value, (cx, 4), 58, TEXT, True, "midtop")
+            blit_text(surf, f, label, (cx, 70), 24, SOFT, anchor="midtop")
+            pygame.draw.line(surf, BORDER, (x - w - 8, 16), (x - w - 8, self.H - 16), 2)
+            x -= w + 16
+        caption_or_title(surf, f, pygame.Rect(330, 18, x - 330 - 20, 66), caption_at(self.moments, fr.t, speed), self.title, 38)
+        bar = pygame.Rect(0, self.H - 5, W, 5)
+        pygame.draw.rect(surf, BORDER, bar)
+        bar.width = int(W * min(max(fr.t, 0) / max(self.scene.end_time, 1), 1))
+        pygame.draw.rect(surf, FLIGHT[0], bar)
 
     def draw_debug(self, surf, fr: Frame, fps: float, frame_ms: float):
         f = self.fonts
-        lines = [f"{self.L['fps']}: {fps:5.1f}   ({frame_ms:4.1f} ms / frame)",
-                 f"t = {fr.t:8.1f} s   pax drawn {len(fr.pax)}   bags {len(fr.bags)}   carts {len(fr.carts)}",
-                 f"mouse {pygame.mouse.get_pos()}"]
-        box = pygame.Rect(24, 856 - 18 * len(lines), 520, 18 * len(lines) + 12)
-        s = pygame.Surface(box.size, pygame.SRCALPHA)
-        s.fill((0, 0, 0, 170))
-        surf.blit(s, box.topleft)
-        for k, line in enumerate(lines):
-            blit_text(surf, f, line, (box.x + 10, box.y + 6 + 18 * k), 13, (190, 242, 100))
         for x in range(0, surf.get_width(), 100):
             pygame.draw.line(surf, (60, 60, 90), (x, 0), (x, surf.get_height()), 1)
         for y in range(0, surf.get_height(), 100):
             pygame.draw.line(surf, (60, 60, 90), (0, y), (surf.get_width(), y), 1)
+        lines = [f"{self.L['fps']} {fps:5.1f}   ({frame_ms:4.1f} ms)   t = {fr.t:8.1f} s",
+                 f"pax {len(fr.pax)}   bags {len(fr.bags)}   carts {len(fr.carts)}   mouse {pygame.mouse.get_pos()}"]
+        for j, line in enumerate(lines):
+            tag(surf, f, line, (16, surf.get_height() - 84 + 38 * j), 24, (190, 242, 100), (0, 0, 0), "topleft", False)

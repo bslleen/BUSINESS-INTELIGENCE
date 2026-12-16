@@ -246,11 +246,11 @@ Les agents de piste, les chariots, les bagagistes et les guichets sont des resso
 
 ## Animation et tableau de bord
 
-L'animation rejoue une trace avec les positions exactes de chaque bagage (figure 8). Un mode à deux écrans compare deux scénarios sur la même horloge. Un tableau de bord permet de modifier les paramètres, de lancer les comparaisons et de parcourir les modèles formels.
+L'animation rejoue une trace sur un plan de l'aéroport vu de dessus (figure 8). En haut, côté piste, les bagages sortent de l'avion et roulent jusqu'au mur ; en bas, dans le hall, ils arrivent sur le tapis où les passagers les attendent. La position de chaque bagage sur le tapis est exactement celle du modèle. Un mode à deux écrans compare deux scénarios sur la même horloge. Un tableau de bord permet de modifier les paramètres, de lancer les comparaisons et de parcourir les modèles formels.
 
 ![Figure 8](figures/viz_baseline_big.png "100%")
 
-*Figure 8. Animation du scénario de référence au moment du pic de foule (graine 1). Chaque point est un passager, chaque rectangle un bagage.*
+*Figure 8. Animation du scénario de référence au moment du pic de foule (graine 1). Les passagers qui attendent passent du jaune au rouge en 20 minutes ; ceux qui ont leurs bagages sont en vert, les autres en gris.*
 
 ## Nombres aléatoires
 

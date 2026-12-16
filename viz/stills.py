@@ -15,7 +15,8 @@ S5, S6 = "s5_two_flights_two_belts_seed1", "s6_fast_passport_seed1"
 
 # figure name -> (trace, simulated time in s, extra state of the app)
 SHOTS = {
-    "viz_bags_arriving": (BASE, 630, {}),
+    "viz_intro": (BASE, 60, {"intro": True}),
+    "viz_bags_arriving": (BASE, 640, {}),
     "viz_peak_crowd": (BASE, 850, {}),
     "viz_end": (BASE, 1815, {}),
     "viz_polish_baseline_peak": (BASE, 850, {"heatmap": True}),
@@ -23,7 +24,7 @@ SHOTS = {
     "viz_polish_s4": (S4, 1500, {}),
 }
 
-GIF_SIZE, GIF_FPS, GIF_S = (880, 495), 12, 12.0
+GIF_SIZE, GIF_FPS, GIF_S, GIF_INTRO_S = (880, 495), 12, 16.0, 3.0
 
 
 def screenshots(traces: Path, out: Path) -> list[Path]:
@@ -33,6 +34,7 @@ def screenshots(traces: Path, out: Path) -> list[Path]:
     for name, (trace, t, state) in SHOTS.items():
         app = App(traces / f"{trace}.parquet", headless=True)
         app.heatmap = state.get("heatmap", False)
+        app.charts, app.help = state.get("charts", False), state.get("intro", False)
         if "select" in state:
             app.selected = app.scene.p_idx[state["select"]]
         app.seek(t)
@@ -40,6 +42,7 @@ def screenshots(traces: Path, out: Path) -> list[Path]:
         files.append(app.screenshot(out / f"{name}.png"))
     for name, a, b, t in (("viz_compare_s0_s6", BASE, S6, 850), ("viz_compare_s4_s5", S4, S5, 1500)):
         compare = CompareApp(traces / f"{a}.parquet", traces / f"{b}.parquet", headless=True)
+        compare.view.moments = ((), ())                # on paper, the titles of A and B must stay visible
         compare.seek(t)
         compare.draw()
         files.append(compare.screenshot(out / f"{name}.png"))
@@ -83,7 +86,7 @@ def gif(trace: Path, out: Path) -> Path:
     writer.send(None)
     try:
         for k in range(n):
-            view.draw(frame, (k + 1) * step, step * GIF_FPS, dt=step)
+            view.draw(frame, (k + 1) * step, step * GIF_FPS, dt=step, intro_alpha=float(k < GIF_INTRO_S * GIF_FPS))
             writer.send(pygame.image.tobytes(pygame.transform.smoothscale(frame, GIF_SIZE), "RGB"))
     finally:
         writer.close()

@@ -1,6 +1,9 @@
 # baggage-sim
 
-![Animated baseline: passengers and bags meet at the carousel](report/figures/demo_baseline.gif)
+![Animated baseline: bags go from the aircraft through the wall to the belt, passengers wait around it](report/figures/demo_baseline.gif)
+
+*Top: the airside, where bags leave the aircraft. Bottom: the baggage hall. People waiting
+for a bag turn from yellow to red (20 min); green ones leave with their suitcase.*
 
 Discrete-event simulation (SimPy) of an airport baggage claim, from the aircraft's
 arrival to the passenger leaving with their bags. Project for the *Modélisation et
@@ -327,6 +330,18 @@ closest to the 40-run mean (`baggage representative`): run 24 for s4 vs s5,
 run 22 for s0 vs s6.
 
 `baggage all` makes the three videos again, in `outputs/videos/`.
+
+**Redesign of the animation** (PLAN.md §6.8; it replaces the layout and look described
+under Phases 5 and 6):
+
+- A map seen from above: airside, wall, baggage hall, with numbered steps ① to ⑥,
+  arrows for both routes, recognizable icons (`viz/sprites.py`) and bags that go
+  through the wall onto the belt. Engine, traces and belt positions are unchanged.
+- A label over the person who has waited longest, captions at the key moments, an
+  introduction during the first 5 s.
+- Keys: Space pause, Left/Right ±30 s, Up/Down speed, click a passenger, 1–4 one
+  flight, C curves, H crowd density, I help, S screenshot, G debug, R restart.
+  Curves and density are hidden by default (`--charts`, `--heatmap` to start with them).
 
 **Phase 8 added** (PLAN.md §9, notes in §9b): `streamlit run dashboard/streamlit_app.py`
 

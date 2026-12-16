@@ -83,6 +83,13 @@ def test_compare_screenshot_and_options(traces, tmp_path):
         viz_main(["--compare", a, b, "--heatmap"])
 
 
+def test_the_map_is_explained_at_the_start_of_the_replay(app):
+    plain, explained = pygame.Surface(SIZE), pygame.Surface(SIZE)
+    app.view.draw(plain, 60, 30)
+    app.view.draw(explained, 60, 30, intro_alpha=1.0)
+    assert pygame.image.tobytes(plain, "RGB") != pygame.image.tobytes(explained, "RGB")
+
+
 def test_question_mark_is_never_alone_on_a_line():
     pygame.init()
     for story in cards.STORIES.values():

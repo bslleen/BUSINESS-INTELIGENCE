@@ -130,9 +130,10 @@ def test_frames_are_a_function_of_time(scene):
 
 def test_labels_follow_lang(scene):
     assert scene.lang == "fr"
-    assert labels("fr")["passport"] == "Contrôle des passeports"
+    assert labels("fr")["z5"] == "Contrôle passeports"
+    assert set(labels("fr")) == set(labels("en"))
     assert labels("fr")["belt"].format(n=1) == "Tapis 1"
-    assert labels("en")["apron"] == "Apron"
+    assert labels("en")["airside"] == "AIRSIDE"
     assert labels("xx") == labels("fr")
 
 
@@ -221,17 +222,112 @@ def test_tooltip_never_covers_a_belt(s4_app):
 
     r = s4_app.renderer
     for st in r.scene.layout.stadium.values():
-        belt = pygame.Rect(st.cx - st.r, st.cy - st.straight / 2 - st.r, 2 * st.r, st.straight + 2 * st.r)
-        for me in [None] + [type("P", (), {"x": x, "y": y})() for x, y in ((870, 450), (1010, 700), (700, 800))]:
-            x, y = r._tooltip_place(me, 232, 220)
-            assert not pygame.Rect(x, y, 232, 220).colliderect(belt)
+        belt = pygame.Rect(st.cx - st.half_w, st.cy - st.half_h, 2 * st.half_w, 2 * st.half_h)
+        most_rows = max(len(r.scene.timeline(i)) for i in range(len(r.scene.p_ids)))
+        assert not pygame.Rect(*r._tooltip_place(), r.TIP_W, 54 + r.TIP_LINE * most_rows).colliderect(belt)
 
 
 def test_everything_on_draws(s4_app):
     app = s4_app
-    app.heatmap, app.flight_hl, app.debug = True, 0, True
+    assert not (app.heatmap or app.charts or app.help)               # nothing but the airport by default
+    app.heatmap, app.charts, app.help, app.flight_hl, app.debug = True, True, True, 0, True
     app.selected = app.scene.p_idx["P0024"]
     for t in (0, 900, 1500, app.scene.end_time):
         app.seek(t)
         app.draw(None)
-    app.heatmap, app.flight_hl, app.debug, app.selected = False, None, False, None
+    app.heatmap = app.charts = app.help = app.debug = False
+    app.flight_hl = app.selected = None
+
+
+# ---------------------------------------------------- readable in five seconds --
+
+def _layouts():
+    from viz.layout import FULL, HALVES
+
+    for name, rect in (("baseline", FULL), ("baseline", HALVES[0]), ("s4_two_flights_same_belt", HALVES[0]),
+                       ("s5_two_flights_two_belts", HALVES[1])):
+        path = BASELINE if name == "baseline" else S4.parent / f"{name}.yaml"
+        yield Scene(simulate(load_config(path), seed=1), rect)
+
+
+@pytest.fixture(scope="module")
+def scenes():
+    return list(_layouts())
+
+
+def test_bags_come_through_the_wall_onto_position_zero(scenes):
+    for sc in scenes:
+        lay = sc.layout
+        for cid, st in lay.stadium.items():
+            (x0, y0), end = lay.feeder(cid)
+            assert y0 < lay.wall_top < lay.wall_bottom < end[1]       # from the airside, into the hall
+            assert end == pytest.approx(st.at_belt_position(0)[:2])
+
+
+def test_a_bag_never_jumps(scenes):
+    """From the ramp to its owner, a bag moves in small steps: people can follow it."""
+    sc = scenes[0]
+    for i in (3, 40, 100):
+        ts = np.arange(sc.b_belt[i] - 11, sc.b_pick[i] + 20, 0.5)
+        at = [next((b.x, b.y) for b in sc.frame(t).bags if b.index == i) for t in ts]
+        assert np.hypot(*np.diff(at, axis=0).T).max() < 40
+
+
+def test_picked_bag_slides_from_the_belt_to_its_owner(scenes):
+    from viz.interpolate import PICK_S
+
+    sc = scenes[0]
+    i = 10
+    t = sc.b_pick[i]
+    before = next(b for b in sc.frame(t - 1e-3).bags if b.index == i)
+    gap = []
+    for dt in (0.01, PICK_S / 2, PICK_S - 0.01):
+        fr = sc.frame(t + dt)
+        bag, me = next(b for b in fr.bags if b.index == i), next(p for p in fr.pax if p.index == sc.b_owner[i])
+        if dt == 0.01:
+            assert math.dist((bag.x, bag.y), (before.x, before.y)) < 2
+        gap.append(math.dist((bag.x, bag.y), (me.x, me.y)))
+    assert gap[-1] < 50
+
+
+def test_everyone_waits_in_the_hall_and_off_the_belt(scenes):
+    for sc in scenes:
+        hall = sc.layout.zones["hall"]
+        for t in (800, 1500):
+            for p in sc.frame(t).pax:
+                if p.kind == "wait":
+                    assert hall.x < p.x < hall.right and hall.y < p.y < hall.bottom
+                    for st in sc.layout.stadium.values():
+                        dx = max(abs(p.x - st.cx) - st.straight / 2, 0)
+                        dy = max(abs(p.y - st.cy) - st.side / 2, 0)
+                        assert math.hypot(dx, dy) > st.r
+
+
+def test_captions_tell_the_story_for_three_seconds(scenes):
+    from viz.hud import caption_at, key_moments
+
+    sc = scenes[0]
+    story = key_moments(sc, labels("fr"))
+    t_peak, n = sc.peak_wait()
+    assert [text for _, text in story] == ["L'avion est arrivé", "Les premiers bagages arrivent sur le tapis",
+                                           f"Pic d'attente : {n} passagers au tapis", "Dernier bagage récupéré"]
+    assert sc.frame(t_peak).counters["pax"]["waiting"] == n          # the number shown is the true maximum
+    assert all(sc.frame(t).counters["pax"]["waiting"] <= n for t in range(0, int(sc.end_time), 20))
+    assert caption_at(story, t_peak + 89, 30) == story[2][1]         # 3 s at x30 = 90 simulated s
+    assert caption_at(story, t_peak + 91, 30) is None
+
+
+def test_average_wait_of_the_bar_ends_at_the_kpi(scenes):
+    from baggage.kpis import compute_kpis, flat_kpis
+
+    sc = scenes[0]
+    assert sc.mean_wait(sc.end_time + 1) == pytest.approx(flat_kpis(compute_kpis(sc.trace))["carousel_wait_mean"], abs=0.01)
+
+
+def test_only_passengers_who_wait_are_yellow_to_red(s4_app):
+    from viz.render import PAX, PAX_DONE, WAIT_SCALE, wait_color
+
+    assert wait_color(0) == WAIT_SCALE[0] and wait_color(1200) == wait_color(9999) == WAIT_SCALE[2]
+    for p in s4_app.scene.frame(1500).pax:
+        col = s4_app.renderer.pax_color(p)
+        assert (col in (PAX, PAX_DONE)) == (p.kind != "wait")

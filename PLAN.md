@@ -105,8 +105,9 @@ baggage-sim/
 │   ├── app.py             # pygame entry point
 │   ├── layout.py          # coordinates of apron, roads, booths, carousels
 │   ├── interpolate.py     # entity position at time t, from the trace
-│   ├── render.py          # drawing: aircraft, carts, bags, people, belt
-│   ├── hud.py             # clock, counters, live mini-charts, legend
+│   ├── sprites.py         # icons: aircraft, tractor, suitcase, person
+│   ├── render.py          # drawing: the map, then everything that moves
+│   ├── hud.py             # clock, counters, captions, introduction, curves
 │   └── assets/            # fonts (e.g. Inter), optional icons
 ├── dashboard/
 │   ├── streamlit_app.py   # entry point and navigation
@@ -385,6 +386,8 @@ A trace header (metadata JSON) stores the config, the seed, and layout hints (ca
 
 ## 6. Visualization spec (the "wow" part)
 
+**The drawing was redesigned after Phase 9: §6.8 replaces the layout (§6.1), style (§6.2) and HUD (§6.4).** The motion rules of §6.3 still hold.
+
 ### 6.1 Window and layout (1600×900, scalable)
 
 Top-down, left to right, following the flow:
@@ -459,7 +462,9 @@ Top-down, left to right, following the flow:
 | ↑ / ↓ | speed up / slow down |
 | 1–4 | highlight flight N (dim others) |
 | Click a passenger | highlight that passenger and their bags (draw link lines), show their timeline tooltip |
-| H | toggle heatmap |
+| C | show / hide the curves (hidden by default) |
+| H | show / hide the crowd density (hidden by default) |
+| I | show / hide the explanation of the map and the keys |
 | G | toggle grid/debug overlay (ids, coordinates) |
 | S | screenshot to outputs/ |
 | R | restart |
@@ -478,6 +483,19 @@ Headless render (SDL dummy driver) to MP4 at 30 fps for a given speed, with opti
 - Live carousel wait = wait accumulated so far / number of passengers with bags. It ends at the KPI. The mean over passengers already at the belt was rejected: people who have just arrived lower it, so the scenario that brings them sooner (s6) looked better at the peak.
 - Colours of the difference B − A: green = lower, red = higher; neutral for bags on the belt and for waits less than 15 s apart.
 - The replay shows one run: seed 1 for the demo, and for a comparison the run whose paired difference is closest to the 40-run mean (`baggage representative`). The end card gives the 40-replication means and CIs and names the run. Its numbers must appear in `findings.md`, otherwise the export stops.
+
+### 6.8 Redesign: understood in 5 seconds
+
+Goal: someone who has never seen the animation can tell, in 5 seconds, where the bags come from, where people wait, and who has been waiting long. The engine, the trace format and the belt formula are unchanged.
+
+- **Map.** Top: CÔTÉ PISTE (asphalt: aircraft, ramp, marked road). A wall across the screen. Bottom: HALL DES BAGAGES (light floor: passport control, belt, exit). Orange arrows on the ground = bags, blue arrows = passengers. Numbered titles ① Avion to ⑥ Sortie.
+- **Belt.** The loop stays entirely in the hall, so people can stand all around it. A short conveyor goes through the wall (rubber flaps, sign ARRIVÉE DES BAGAGES) and joins the loop at belt position 0. The ride on this conveyor (12 s) is drawn before the `on_belt` event, so belt positions stay exact.
+- **Icons** (`viz/sprites.py`): vector shapes drawn 4 times too large, reduced and cached. The pile on the airside shows at most 40 bags (24 in a half screen with two flights) and the true number in words.
+- **One colour rule for people:** yellow to red = waits for a bag (0 to 20 min); green = leaves with it; grey = everyone else. The scale is written inside the loop, and the person who has waited longest has a label « attend depuis N min ».
+- **Drawing-only durations:** a picked bag slides to its owner in 9 s, then the owner walks out in 70 s, pulling it.
+- **Bar:** clock, title, three counters. At each key moment a caption replaces the title for 3 s of real time (aircraft arrived, first bags, peak with its exact number, last bag). « Attente moyenne » is the mean wait so far of the passengers who reached the belt; it ends at the KPI. The split screen keeps the accumulated wait per passenger, for the reason given in §6.7b.
+- **Introduction:** for the first 5 s of a replay, arrows name the zones.
+- **Text:** one 1920 × 1080 canvas for the window, the screenshots and the videos; no text under 24 px (18 px once shown in a window 1440 px wide).
 
 ## 7. Experiments and statistics
 

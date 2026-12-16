@@ -21,9 +21,15 @@ import pandas as pd
 from baggage.trace import Trace
 
 from .labels import one_decimal
-from .layout import Layout, Polyline, smoothstep
+from .layout import FULL, Layout, Polyline, Rect, smoothstep
 
-EXIT_WALK_S = 45.0          # visual: time to walk from the belt to the exit after the last bag
+# Visual only, in simulated seconds (the trace gives the instant, not the gesture)
+PICK_S = 9.0                # a picked bag slides off the belt to its owner
+EXIT_WALK_S = 70.0          # then the owner walks to the exit
+FEED_S = 12.0               # a bag rides the short conveyor through the wall, until it is on the belt
+RAMP_S = 9.0                # a bag comes down the ramp of the aircraft, until it is on the ground
+LOAD_S = 6.0                # a bag goes from the ground to its wagon
+WAGON_BAGS = 8              # bags drawn on each of the two wagons
 INF = float("inf")
 
 
@@ -36,6 +42,7 @@ class PaxDraw:
     alpha: float
     flight: int
     index: int
+    heading: float = 0.0    # walking direction (rad)
 
 
 @dataclass
@@ -47,6 +54,7 @@ class BagDraw:
     priority: bool
     on_belt: bool
     alpha: float = 1.0
+    place: str = ""          # ramp | ground | cart | pile | feeder | belt | owner
     index: int = -1          # bag index in Scene.b_ids
     owner: int = -1          # passenger index of its owner
 
@@ -59,6 +67,7 @@ class CartDraw:
     load: int
     flight: int
     moving: bool
+    wagons: list[tuple[float, float, float]] = field(default_factory=list)      # x, y, angle of each wagon
 
 
 @dataclass
@@ -85,7 +94,7 @@ def _times(events: pd.DataFrame, entity: str, names: list[str]) -> pd.DataFrame:
 
 
 class Scene:
-    def __init__(self, trace: Trace):
+    def __init__(self, trace: Trace, rect: Rect = FULL):
         self.trace = trace
         meta = trace.meta
         cfg = meta["config"]
@@ -94,7 +103,10 @@ class Scene:
         self.flights = meta["layout"]["flights"]
         self.flight_index = {f["id"]: i for i, f in enumerate(self.flights)}
         self.carousels = meta["layout"]["carousels"]
-        self.layout = Layout(self.flights, self.carousels, cfg["passport"]["booths"], cfg["carts"]["count"])
+        pax = trace.events[trace.events["entity"] == "pax"]
+        change = pax["event"].map({"arrive_passport_queue": 1, "start_passport": -1}).fillna(0)
+        self.layout = Layout(self.flights, self.carousels, cfg["passport"]["booths"], cfg["carts"]["count"], rect,
+                             crowd=int(change.cumsum().max()))
         self.agents_per_flight = cfg["ramp"]["agents"]
         self.loaders_per_carousel = cfg["belt_loading"]["loaders"]
         ev = trace.events
@@ -134,10 +146,7 @@ class Scene:
         self.p_nbags = info["n_bags"].to_numpy()
         self.p_carousel = [str(c) for c in info["carousel"]]
         self.p_booth = np.array([int(str(booth.get(pid, "K1"))[1:]) - 1 for pid in self.p_ids])
-        rng = np.random.default_rng(12345)
-        jit = rng.uniform(-1, 1, size=(n, 2)) * np.array([5.0, 4.0])
-        self.p_spot = [L.belt_spot(self.p_carousel[i], float(info["belt_position_m"].iloc[i]), tuple(jit[i]))
-                       if self.p_nbags[i] > 0 else None for i in range(n)]
+        self.p_spot = self._waiting_spots(info["belt_position_m"].to_numpy(dtype=float))
         # queue rank at the moment each passenger joins it -> the slot they walk to
         in_q_at = (self.p_q[None, :] < self.p_q[:, None]) & (self.p_start[None, :] > self.p_q[:, None])
         rank_at_arrival = in_q_at.sum(axis=1)
@@ -147,6 +156,22 @@ class Scene:
                            else L.walk_to_exit(self.p_booth[i]) for i in range(n)]
         self.p_path_out = [L.walk_out(self.p_spot[i], self.p_carousel[i]) if self.p_spot[i] else None
                            for i in range(n)]
+
+    def _waiting_spots(self, belt_m: np.ndarray) -> list:
+        """Everyone stands at their own belt position, in the first row where nobody is in the way."""
+        L, spots, rows = self.layout, [None] * len(self.p_ids), {}
+        for i in np.argsort(self.p_car, kind="stable"):
+            if self.p_nbags[i] == 0:
+                continue
+            c = self.p_carousel[i]
+            for row in range(len(L.ring)):
+                spot = L.belt_spot(c, belt_m[i], row)
+                if all(math.dist(spot, s) > 25 * L.k or self.p_exit[j] + PICK_S < self.p_car[i]
+                       for j, s in rows.get(c, [])):
+                    break
+            spots[i] = spot
+            rows.setdefault(c, []).append((i, spot))
+        return spots
 
     def _build_bags(self, ev):
         info = pd.DataFrame(self.trace.meta["bags"])
@@ -200,7 +225,8 @@ class Scene:
                 elif e == "arrive_apron":
                     cur[3] = tt
             self.carts.append({"id": cid, "flight": flight, "k": k, "trips": trips,
-                               "path": self.layout.road[(self.flights[flight]["id"], k)]})
+                               "path": self.layout.road[(self.flights[flight]["id"], k)],
+                               "back": self.layout.road_back[(self.flights[flight]["id"], k)]})
         # carts that never moved are still drawn at their stand
         have = {(c["flight"], c["k"]) for c in self.carts}
         n_carts = self.trace.meta["config"]["carts"]["count"]
@@ -208,7 +234,8 @@ class Scene:
             for k in range(n_carts):
                 if (fi, k) not in have:
                     self.carts.append({"id": f"{f['id']}-C{k + 1}", "flight": fi, "k": k, "trips": [],
-                                       "path": self.layout.road[(f["id"], k)]})
+                                       "path": self.layout.road[(f["id"], k)],
+                                       "back": self.layout.road_back[(f["id"], k)]})
         self.cart_by_id = {c["id"]: c for c in self.carts}
 
     def _build_loaders(self, ev):
@@ -221,19 +248,36 @@ class Scene:
 
     # ------------------------------------------------------------------ frame
 
-    def cart_position(self, cart: dict, t: float) -> tuple[float, float, float, bool]:
+    def cart_position(self, cart: dict, t: float) -> CartDraw:
+        """The tractor and its two wagons, which follow it along the road."""
         path: Polyline = cart["path"]
+        u, moving = 0.0, False
         for dep, arr, back, home in cart["trips"]:
             if dep <= t < arr:
-                u = smoothstep((t - dep) / (arr - dep))
-                return (*path.point_at(u), path.angle_at(u), True)
-            if arr <= t < back:
-                return (*path.point_at(1.0), path.angle_at(1.0), False)
-            if back <= t < home:
-                u = 1 - smoothstep((t - back) / (home - back)) if home < INF else 1 - smoothstep((t - back) / 200)
-                return (*path.point_at(u), path.angle_at(u) + math.pi, True)
-        x, y = path.point_at(0.0)
-        return x, y, 0.0, False
+                u, moving = smoothstep((t - dep) / (arr - dep)), True
+            elif arr <= t < back:
+                u = 1.0
+            elif back <= t < home:
+                path, moving = cart["back"], True
+                u = smoothstep((t - back) / ((home if home < INF else back + 200) - back))
+        k = self.layout.k
+        d = u * path.length
+        if path is cart["back"]:                                       # behind the dock, the train is still on the way in
+            before, length = cart["path"], cart["path"].length
+        else:
+            before, length = None, 0.0
+
+        def at(dist):
+            if dist >= 0:
+                return (*path.point_at(dist / path.length), path.angle_at(dist / path.length))
+            if before is not None:
+                return (*before.point_at((length + dist) / length), before.angle_at((length + dist) / length))
+            x, y = path.point_at(0.0)
+            return x, y + dist, math.pi / 2                            # parked: the train stands above the road, facing down
+
+        x, y, ang = at(d)
+        wagons = [at(d - (42 + 46 * j) * k) for j in range(2)]
+        return CartDraw(x, y, ang, 0, cart["flight"], moving, wagons)
 
     def frame(self, t: float, dt: float | None = None) -> Frame:
         L = self.layout
@@ -278,11 +322,12 @@ class Scene:
                 kind, counts["walking"] = "walk", counts["walking"] + 1
             else:
                 counts["exited"] += 1
-                if self.p_nbags[i] == 0 or t >= self.p_exit[i] + EXIT_WALK_S:
+                since = t - self.p_exit[i] - PICK_S
+                if self.p_nbags[i] == 0 or since >= EXIT_WALK_S:
                     continue
-                u = smoothstep((t - self.p_exit[i]) / EXIT_WALK_S)
-                x, y = self.p_path_out[i].point_at(u)
-                fr.pax.append(PaxDraw(x, y, "leave", 0.0, 1.0 - 0.8 * u, f, i))
+                path, u = self.p_path_out[i], smoothstep(max(since, 0.0) / EXIT_WALK_S)
+                x, y = path.point_at(u)
+                fr.pax.append(PaxDraw(x, y, "leave", 0.0, min(1.0, (1 - u) / 0.03 + 0.2), f, i, path.angle_at(u)))
                 continue
             if dt is not None and kind in ("queue", "booth"):
                 px, py = self._smooth.get(i, (x, y))
@@ -293,71 +338,90 @@ class Scene:
                 self._smooth.pop(i, None)
             fr.pax.append(PaxDraw(x, y, kind, 0.0, 1.0, f, i))
         fr.counters["pax"] = counts
-        pax_pos = {p.index: (p.x, p.y, p.alpha) for p in fr.pax}
+        pax_pos = {p.index: p for p in fr.pax}
 
         # ---- bags --------------------------------------------------------
         bag_counts = dict.fromkeys(["in_hold", "on_carts", "on_belt", "picked"], 0)
         hold_left = [0] * n_f
-        cart_load: dict[str, int] = {}
         ground_rank = [0] * n_f
         hall_rank: dict[str, int] = {}
         belt_load: dict[str, int] = {str(c["id"]): 0 for c in self.carousels}
         cart_pos = {c["id"]: self.cart_position(c, t) for c in self.carts}
 
-        def add(b: BagDraw) -> None:
-            b.index, b.owner = i, int(self.b_owner[i])
-            fr.bags.append(b)
+        k = L.k
+
+        def add(x, y, ang, place, alpha=1.0) -> None:
+            fr.bags.append(BagDraw(x, y, ang, f, bool(self.b_prio[i]), place == "belt", alpha, place, i, int(self.b_owner[i])))
+
+        def slide(a, b, u):
+            u = smoothstep(u)
+            return a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u
 
         for i in range(len(self.b_ids)):
             f = int(self.b_flight[i])
+            st = L.stand[self.flights[f]["id"]]
             if t < self.b_unl[i]:
                 hold_left[f] += 1
                 bag_counts["in_hold"] += 1
-                continue
-            if t < self.b_oncart[i]:                                   # on the ground by the aircraft
-                st = L.stand[self.flights[f]["id"]]
-                k = ground_rank[f]
+                if t > self.b_unl[i] - RAMP_S:
+                    add(*slide(st["hold_door"], st["pile"], (t - self.b_unl[i]) / RAMP_S + 1), 0.0, "ramp")
+            elif t < self.b_oncart[i]:                                 # on the ground by the aircraft
+                n = ground_rank[f]
                 ground_rank[f] += 1
                 bag_counts["on_carts"] += 1
-                if k < 24:                                          # 4 x 6 grid; the label gives the total
-                    px, py = st["pile"]
-                    add(BagDraw(px + (k % 4) * 11, py + (k // 4) * 9, 0.0, f, bool(self.b_prio[i]),
-                                           False))
+                if n < 24:                                             # 4 x 6 grid
+                    add(*self._ground(st, n), 0.0, "ground")
             elif t < self.b_hall[i]:                                   # on a cart
                 cid = self.b_cart[i]
-                cart_load[cid] = cart_load.get(cid, 0) + 1
-                cx, cy, ang, _ = cart_pos[cid]
+                cart_pos[cid].load += 1
                 s = int(self.b_cart_slot[i])
                 bag_counts["on_carts"] += 1
-                if s >= 12:                                         # the trailer shows 12; the cart label gives the total
+                if s >= 2 * WAGON_BAGS:                                # the wagons are full of icons; the label gives the total
                     continue
-                col, row = s % 6, s // 6
-                ox, oy = -31 + col * 6, -4 + row * 8                  # 2 rows of 6 on the trailer
+                cx, cy, ang = cart_pos[cid].wagons[s // WAGON_BAGS]
+                col, row = s % WAGON_BAGS % 4, s % WAGON_BAGS // 4
+                ox, oy = (-13.5 + col * 9) * k, (-6 + row * 12) * k
                 ca, sa = math.cos(ang), math.sin(ang)
-                add(BagDraw(cx + ox * ca - oy * sa, cy + ox * sa + oy * ca, ang, f, bool(self.b_prio[i]),
-                                       False))
-            elif t < self.b_belt[i]:                                   # waiting in the hall
+                x, y = cx + ox * ca - oy * sa, cy + ox * sa + oy * ca
+                if t < self.b_oncart[i] + LOAD_S:
+                    x, y = slide(st["pile"], (x, y), (t - self.b_oncart[i]) / LOAD_S)
+                add(x, y, ang, "cart")
+            elif t < self.b_belt[i]:                                   # waiting to be put on the belt
                 c = self.b_carousel[i]
-                k = hall_rank.get(c, 0)
-                hall_rank[c] = k + 1
                 bag_counts["on_carts"] += 1
-                if k < L.HALL_PILE_MAX:
-                    x, y = L.hall_pile(c, k)
-                    add(BagDraw(x, y, 0.0, f, bool(self.b_prio[i]), False))
+                n = hall_rank.get(c, 0)
+                hall_rank[c] = n + 1
+                if t > self.b_belt[i] - FEED_S:                        # on the short conveyor, through the wall
+                    (x0, y0), (x1, y1) = L.feeder(c)
+                    u = (t - self.b_belt[i]) / FEED_S + 1
+                    add(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, math.pi / 2, "feeder")
+                elif n < L.HALL_PILE_MAX:
+                    add(*L.hall_pile(c, n), 0.0, "pile")
             elif t < self.b_pick[i]:                                   # on the belt: exact analytic position
                 c = self.b_carousel[i]
                 x_m = ((t - self.b_belt[i]) * self.b_speed[i]) % self.b_length[i]
                 x, y, ang, _ = L.stadium[c].at_belt_position(x_m)
-                add(BagDraw(x, y, ang, f, bool(self.b_prio[i]), True))
+                add(x, y, ang, "belt")
                 belt_load[c] += 1
                 bag_counts["on_belt"] += 1
-            else:                                                      # carried by its owner
+            else:                                                      # with its owner
                 bag_counts["picked"] += 1
-                o = int(self.b_owner[i])
-                if o in pax_pos:
-                    ox, oy, a = pax_pos[o]
-                    r = int(self.b_owner_rank[i])
-                    add(BagDraw(ox + 7 + 6 * r, oy + 3, 0.0, f, bool(self.b_prio[i]), False, a))
+                me = pax_pos.get(int(self.b_owner[i]))
+                if me is None:
+                    continue
+                n = int(self.b_owner_rank[i])
+                since = t - self.p_exit[me.index] - PICK_S
+                if me.kind == "leave" and since > 0:                   # pulled behind
+                    back = (20 + 15 * n) * k
+                    side = abs(math.sin(me.heading)) * 17 * k          # to the side when walking up or down: the person stays visible
+                    x, y = me.x - math.cos(me.heading) * back + side, me.y - math.sin(me.heading) * (back - 14 * k) + 7 * k
+                else:
+                    x, y = me.x + (17 + 13 * n) * k, me.y + 7 * k
+                if t < self.b_pick[i] + PICK_S:
+                    c = self.b_carousel[i]
+                    x_m = ((self.b_pick[i] - self.b_belt[i]) * self.b_speed[i]) % self.b_length[i]
+                    x, y = slide(L.stadium[c].at_belt_position(x_m)[:2], (x, y), (t - self.b_pick[i]) / PICK_S)
+                add(x, y, 0.0, "owner", me.alpha)
         fr.counters["bags"] = bag_counts
         fr.hold_left = hold_left
         fr.belt_load = belt_load
@@ -365,25 +429,28 @@ class Scene:
         fr.ground_waiting = ground_rank
 
         # ---- carts, agents, loaders --------------------------------------
-        for c in self.carts:
-            x, y, ang, moving = cart_pos[c["id"]]
-            fr.carts.append(CartDraw(x, y, ang, cart_load.get(c["id"], 0), c["flight"], moving))
+        fr.carts = list(cart_pos.values())
         for fi, f in enumerate(self.flights):
             if not (self.f_door[fi] <= t < self.f_empty[fi]):
                 continue
             st = L.stand[f["id"]]
-            (hx, hy), (px, py) = st["hold_door"], st["pile"]
-            for a in range(self.agents_per_flight):
-                u = 0.5 + 0.5 * math.sin(t * 0.9 + a * 2.1)
-                fr.agents.append((hx + 6 + (px - hx) * u, hy - 8 + a * 8 + (py - hy) * u * 0.3))
+            (px, py), bays = st["pile"], st["bays"]
+            to = bays[0] - st["dir"] * 20 * k
+            for a in range(self.agents_per_flight):                    # back and forth between the ramp and the carts
+                u = 0.5 + 0.5 * math.sin(t * 0.25 + a * 2.1)
+                fr.agents.append((px + (to - px) * u, py + (22 - 16 * (a % 4)) * k))
         for c in self.carousels:
             cid = str(c["id"])
-            lx, ly = L.stadium[cid].loading_point
-            for k in range(self.loaders_per_carousel):
-                lid = f"L{cid}-{k + 1}"
-                blocked = any(s <= t < e for s, e in self.blocks.get(lid, []))
-                fr.loaders.append((lx - 16, ly - 14 + k * 14, blocked))
+            (x, y), _ = L.feeder(cid)
+            for n in range(self.loaders_per_carousel):
+                blocked = any(s <= t < e for s, e in self.blocks.get(f"L{cid}-{n + 1}", []))
+                side = -1 if n % 2 == 0 else 1
+                fr.loaders.append((x + side * 34 * k, y - 8 * k - (n // 2) * 30 * k, blocked))
         return fr
+
+    def _ground(self, st: dict, n: int) -> tuple[float, float]:
+        x, y = st["pile"]
+        return x + st["dir"] * (n % 6) * 14 * self.layout.k, y + min(n // 6, 3) * 14 * self.layout.k
 
     # ------------------------------------------------------------------ series for the HUD charts
 
@@ -452,6 +519,18 @@ class Scene:
         bags = self.p_nbags > 0
         waited = np.clip(np.minimum(self.p_exit[bags], t) - self.p_car[bags], 0, None)
         return float(waited.sum() / max(bags.sum(), 1) / 60)
+
+    def mean_wait(self, t: float) -> float:
+        """Mean carousel wait so far (min) of the passengers who have reached the belt. Ends at the KPI too."""
+        here = (self.p_nbags > 0) & (self.p_car <= t)
+        return float((np.minimum(self.p_exit[here], t) - self.p_car[here]).mean() / 60) if here.any() else 0.0
+
+    def peak_wait(self) -> tuple[float, int]:
+        """(time, number) of the largest crowd at the belts, exact."""
+        bags = self.p_nbags > 0
+        times = np.sort(self.p_car[bags & np.isfinite(self.p_car)])
+        n = self._active(self.p_car[bags], self.p_exit[bags], times)
+        return (float(times[n.argmax()]), int(n.max())) if len(n) else (INF, 0)
 
     def first_last_bag(self) -> list[tuple[float, float]]:
         out = []

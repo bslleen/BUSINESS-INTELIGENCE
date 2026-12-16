@@ -17,17 +17,18 @@ from pathlib import Path
 
 FPS = 30
 TITLE_S, END_S, FADE_S = 6.0, 12.0, 0.5
-TAIL_S = 50.0                  # simulated time after the last exit (passengers walk out: 45 s)
+TAIL_S = 82.0                  # simulated time after the last exit (the last passenger walks out: 79 s)
 
 
 def make_view(traces):
     """SingleView or CompareView with the French names of the scenarios as headers."""
     from .cards import headers
     from .interpolate import Scene
+    from .layout import HALVES
     from .projector import CompareView, SingleView
 
     names = headers([t.meta for t in traces])
-    scenes = [Scene(t) for t in traces]
+    scenes = [Scene(traces[0])] if len(traces) == 1 else [Scene(t, rect) for t, rect in zip(traces, HALVES)]
     return SingleView(scenes[0], names[0]) if len(scenes) == 1 else CompareView(*scenes, *names)
 
 
@@ -42,6 +43,7 @@ def export(trace_paths: list[Path], out: Path, duration: float = 80, speed: floa
     from baggage.trace import Trace
 
     from .cards import card_values, check_against_findings, end_card, run_note, story_for, title_card
+    from .hud import INTRO_S
     from .projector import SIZE
 
     pygame.init()
@@ -70,7 +72,9 @@ def export(trace_paths: list[Path], out: Path, duration: float = 80, speed: floa
     frame = pygame.Surface(SIZE)
 
     def sim_frame(k):
-        view.draw(frame, min(k * speed / FPS, sim_s), speed, dt=speed / FPS)
+        seen = k / FPS                                # the map is explained during the first 5 s of the replay
+        view.draw(frame, min(k * speed / FPS, sim_s), speed, dt=speed / FPS,
+                  intro_alpha=min(max((INTRO_S - seen) / FADE_S, 0.0), 1.0))
         return frame
 
     def blend(a, b, u):
@@ -107,11 +111,9 @@ def export(trace_paths: list[Path], out: Path, duration: float = 80, speed: floa
     finally:
         writer.close()
 
-    scenes = getattr(view, "scenes", None) or [view.scene]
-    crowd = max(scenes, key=lambda s: s.series["waiting"].max())
-    peak = float(crowd.series_t[crowd.series["waiting"].argmax()])
+    peak = max((s.peak_wait() for s in view.scenes), key=lambda p: p[1])[0]
     return {"length_s": total / FPS, "speed": speed, "bytes": out.stat().st_size,
-            "moments": {"title": TITLE_S / 2, "start": TITLE_S + 1, "peak": TITLE_S + peak / speed,
+            "moments": {"title": TITLE_S / 2, "intro": TITLE_S + 2.5, "peak": TITLE_S + peak / speed,
                         "end": TITLE_S + n_sim / FPS - 0.2, "end_card": total / FPS - 2}}
 
 

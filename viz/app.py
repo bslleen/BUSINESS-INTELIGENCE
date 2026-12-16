@@ -5,7 +5,9 @@ Controls (PLAN.md §6.5):
     ↑ / ↓  faster / slower       G      debug overlay (real FPS, grid)
     S      screenshot to outputs/ R      restart
     1-4    highlight one flight (same key again: all flights)
-    H      crowd density heatmap around the belts
+    C      show / hide the curves of the last 30 minutes
+    H      show / hide the crowd density around the belts
+    I      show / hide the explanation of the map (shown for the first 5 s)
     click  a passenger: highlight them and their bags, show their timeline
 
 Split screen: `baggage viz --compare A.parquet B.parquet` (Space, arrows, S, R, Esc).
@@ -42,18 +44,15 @@ class App:
         self.pg = _init_pygame(headless)
         from baggage.trace import Trace
 
-        from .hud import Hud
-        from .interpolate import Scene
-        from .labels import labels
-        from .render import Renderer
+        from .projector import SIZE
+        from .video import make_view
 
         self.trace_path = Path(trace_path)
-        self.scene = Scene(Trace.load(self.trace_path))
         flags = 0 if headless else self.pg.SCALED | self.pg.RESIZABLE
-        self.screen = self.pg.display.set_mode((1600, 900), flags, vsync=0 if headless else 1)
-        self.pg.display.set_caption(f"{labels(self.scene.lang)['title']} · {self.trace_path.name}")
-        self.renderer = Renderer(self.scene)
-        self.hud = Hud(self.scene, self.renderer.fonts, labels(self.scene.lang))
+        self.screen = self.pg.display.set_mode(SIZE, flags, vsync=0 if headless else 1)
+        self.view = make_view([Trace.load(self.trace_path)])
+        self.scene, self.renderer, self.hud = self.view.scene, self.view.renderer, self.view.hud
+        self.pg.display.set_caption(f"{self.view.L['title']} · {self.trace_path.name}")
         self.t = 0.0
         self.speed = speed
         self.paused = False
@@ -62,16 +61,20 @@ class App:
         self.frame_ms = 0.0
         self.flight_hl: int | None = None
         self.selected: int | None = None
-        self.heatmap = False
+        self.heatmap = self.charts = self.help = False      # nothing more than the airport by default
+        self.intro_left = 0.0                               # real seconds of introduction left
         self.last_frame = None
 
     def draw(self, dt: float | None):
         t0 = time.perf_counter()
-        fr = self.scene.frame(self.t, dt)
-        r = self.renderer
-        r.flight_hl, r.selected, r.heatmap = self.flight_hl, self.selected, self.heatmap
-        r.draw(self.screen, fr)
-        self.hud.draw(self.screen, fr, self.speed, self.paused, self.flight_hl, self.heatmap)
+        r, v = self.renderer, self.view
+        r.flight_hl, r.selected, r.heatmap, v.charts = self.flight_hl, self.selected, self.heatmap, self.charts
+        fr = v.draw(self.screen, self.t, self.speed, self.paused, dt, 1.0 if self.help else min(self.intro_left / 0.6, 1.0))
+        if self.help or self.intro_left > 0:
+            from .render import tag
+
+            tag(self.screen, v.fonts, v.L["keys"], (12, self.screen.get_height() - 12), 24,
+                anchor="bottomleft", bold=False)
         self.last_frame = fr
         if self.debug:
             self.hud.draw_debug(self.screen, fr, self.clock.get_fps(), self.frame_ms)
@@ -79,9 +82,9 @@ class App:
         return fr
 
     def click(self, pos) -> int | None:
-        """Select the passenger nearest to the click (within 10 px), or clear the selection."""
+        """Select the passenger nearest to the click (within 24 px), or clear the selection."""
         fr = self.last_frame
-        best, best_d = None, 10.0
+        best, best_d = None, 24.0
         for p in (fr.pax if fr else []):
             d = ((p.x - pos[0]) ** 2 + (p.y - pos[1]) ** 2) ** 0.5
             if d < best_d:
@@ -104,12 +107,16 @@ class App:
 
     def run(self, max_frames: int | None = None):
         """The interactive loop, capped at 60 FPS. ``max_frames`` stops it (used for headless checks)."""
+        from .hud import INTRO_S
+
         pg = self.pg
         running = True
         frames = 0
+        self.intro_left = INTRO_S
         while running and (max_frames is None or frames < max_frames):
             frames += 1
             dt_real = self.clock.tick_busy_loop(60) / 1000.0   # precise pacing (tick() sleeps too long on macOS)
+            self.intro_left = max(self.intro_left - dt_real, 0.0)
             for e in pg.event.get():
                 if e.type == pg.QUIT or (e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE):
                     running = False
@@ -132,6 +139,10 @@ class App:
                         self.toggle_flight(e.key - pg.K_1)
                     elif e.key == pg.K_h:
                         self.heatmap = not self.heatmap
+                    elif e.key == pg.K_c:
+                        self.charts = not self.charts
+                    elif e.key == pg.K_i:
+                        self.help, self.intro_left = not (self.help or self.intro_left > 0), 0.0
                     elif e.key == pg.K_s:
                         name = f"{self.trace_path.stem}_t{int(self.t):05d}.png"
                         print("screenshot:", self.screenshot(Path("outputs") / name))
@@ -263,11 +274,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--select", metavar="PAX_ID", help="start with this passenger selected (e.g. P0042)")
     ap.add_argument("--flight", type=int, metavar="N", help="start with flight N (1-4) highlighted")
     ap.add_argument("--heatmap", action="store_true", help="start with the crowd heatmap on")
+    ap.add_argument("--charts", action="store_true", help="start with the curves on")
+    ap.add_argument("--intro", action="store_true", help="keep the explanation of the map on (key I)")
     args = ap.parse_args(argv)
 
     if args.compare:
         unsupported = [o for o, v in (("--benchmark", args.benchmark), ("--select", args.select), ("--debug", args.debug),
-                                      ("--flight", args.flight), ("--heatmap", args.heatmap)) if v]
+                                      ("--flight", args.flight), ("--heatmap", args.heatmap),
+                                      ("--charts", args.charts), ("--intro", args.intro)) if v]
         if unsupported:
             ap.error(f"{', '.join(unsupported)}: not available with --compare")
         return _main_compare(args)
@@ -275,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     headless = bool(args.screenshot or args.benchmark or args.run_frames)
     app = App(Path(args.trace), headless=headless, speed=args.speed)
     app.debug = args.debug
-    app.heatmap = args.heatmap
+    app.heatmap, app.charts, app.help = args.heatmap, args.charts, args.intro
     if args.flight:
         app.toggle_flight(args.flight - 1)
     if args.select:
