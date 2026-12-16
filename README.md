@@ -47,7 +47,7 @@ baggage all                                      # everything below: tables, fig
 baggage all --skip-videos                        # the same without the videos (about 1.5 min)
 pytest                                           # the tests
 streamlit run dashboard/streamlit_app.py         # dashboard, http://localhost:8501
-baggage viz --trace outputs/baseline_seed1.parquet   # animated replay (after `baggage run`)
+baggage viz                                      # simulation window: choose a scenario, change the settings, watch
 ```
 
 `baggage all` writes the tables to `outputs/`, the figures to `report/figures/`, the
@@ -339,7 +339,11 @@ under Phases 5 and 6):
   through the wall onto the belt. Engine, traces and belt positions are unchanged.
 - A label over the person who has waited longest, captions at the key moments, an
   introduction during the first 5 s.
-- Keys: Space pause, Left/Right ±30 s, Up/Down speed, click a passenger, 1–4 one
+- Everything works with the mouse: a bar (play, timeline, speed) and a **Réglages** panel
+  with the ten scenarios and every setting (passengers, booths, agents, carts, belt…).
+  Each change runs the simulation again and shows the results against the baseline;
+  **Comparer** plays both side by side (PLAN.md §6.9).
+- Keys: Tab settings, V compare, Space pause, Left/Right ±30 s, Up/Down speed, click a passenger, 1–4 one
   flight, C curves, H crowd density, I help, S screenshot, G debug, R restart.
   Curves and density are hidden by default (`--charts`, `--heatmap` to start with them).
 

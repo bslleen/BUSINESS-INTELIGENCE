@@ -309,8 +309,15 @@ class Layout:
         """Bags that wait to be put on the belt: rows of 8 behind the loaders, on the airside."""
         (x, y), _ = self.feeder(carousel)
         row, col = divmod(n, 8)
-        x += 64 if self.compact and not self.two else 0      # leaves room for the title « Transport »
+        if self.compact and not self.two:
+            x += 64                                          # leaves room for the title « Transport »
+        elif self.pile_aside(carousel):
+            x, y, row = x + 180, y + 52, min(row, 3)
         return x + (col - 3.5) * 21 * self.k, y - 62 * self.k - row * 17 * self.k
+
+    def pile_aside(self, carousel: str) -> bool:
+        """The second belt's entrance is below the second aircraft: its pile goes under the nose."""
+        return not self.compact and len(self.stadium) > 1 and carousel != next(iter(self.stadium))
 
     # ----- roads (carts) ----------------------------------------------------
 

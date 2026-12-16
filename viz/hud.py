@@ -171,13 +171,13 @@ class Hud:
         bar.width = int(W * min(max(fr.t, 0) / max(self.scene.end_time, 1), 1))
         pygame.draw.rect(surf, FLIGHT[0], bar)
 
-    def draw_debug(self, surf, fr: Frame, fps: float, frame_ms: float):
+    def draw_debug(self, surf, fr: Frame, fps: float, frame_ms: float, mouse: tuple):
         f = self.fonts
         for x in range(0, surf.get_width(), 100):
             pygame.draw.line(surf, (60, 60, 90), (x, 0), (x, surf.get_height()), 1)
         for y in range(0, surf.get_height(), 100):
             pygame.draw.line(surf, (60, 60, 90), (0, y), (surf.get_width(), y), 1)
         lines = [f"{self.L['fps']} {fps:5.1f}   ({frame_ms:4.1f} ms)   t = {fr.t:8.1f} s",
-                 f"pax {len(fr.pax)}   bags {len(fr.bags)}   carts {len(fr.carts)}   mouse {pygame.mouse.get_pos()}"]
+                 f"pax {len(fr.pax)}   bags {len(fr.bags)}   carts {len(fr.carts)}   mouse {mouse[0]:.0f}, {mouse[1]:.0f}"]
         for j, line in enumerate(lines):
             tag(surf, f, line, (16, surf.get_height() - 84 + 38 * j), 24, (190, 242, 100), (0, 0, 0), "topleft", False)

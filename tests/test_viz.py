@@ -331,3 +331,165 @@ def test_only_passengers_who_wait_are_yellow_to_red(s4_app):
     for p in s4_app.scene.frame(1500).pax:
         col = s4_app.renderer.pax_color(p)
         assert (col in (PAX, PAX_DONE)) == (p.kind != "wait")
+
+
+def test_window_fits_the_screen():
+    from viz.app import window_size
+    from viz.controls import CANVAS
+
+    for desktop in ((1512, 982), (1280, 720), (1920, 1080), (3440, 1440), (1080, 1920)):
+        w, h = window_size(desktop, CANVAS)
+        assert w <= 0.9 * desktop[0] and h <= 0.82 * desktop[1]      # room to grab the title bar and the edges
+        assert w / h == pytest.approx(CANVAS[0] / CANVAS[1], rel=0.01)
+
+
+def _mouse(app, *steps):
+    """Send real mouse events; positions are given on the 1920 x 1190 canvas."""
+    import pygame
+
+    from viz.app import picture_area
+
+    k, x, y = picture_area(app.window.get_size(), app.canvas.get_size())
+    kinds = {"down": pygame.MOUSEBUTTONDOWN, "move": pygame.MOUSEMOTION, "up": pygame.MOUSEBUTTONUP}
+    pygame.event.clear()
+    for kind, pos in steps:
+        extra = {"rel": (0, 0), "buttons": (1, 0, 0)} if kind == "move" else {"button": 1}
+        pygame.event.post(pygame.event.Event(kinds[kind], pos=(round(pos[0] * k + x), round(pos[1] * k + y)), **extra))
+    app.run(max_frames=1)
+    app.intro_left = 0.0
+
+
+@pytest.fixture
+def window():
+    """The simulation window as `baggage viz` opens it, paused."""
+    from viz.app import App
+
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
+    app = App(headless=True)
+    app.paused = True
+    app.run(max_frames=1)
+    return app
+
+
+@pytest.mark.parametrize("size", [(1209, 749), (900, 506), (1100, 800), (1600, 500)])
+@pytest.mark.parametrize("panel", [False, True])
+def test_clicking_a_passenger_selects_them(window, size, panel):
+    """Whatever the size of the window, with the panel open or closed."""
+    import pygame
+
+    app = window
+    app.window = pygame.display.set_mode(size)
+    app.controls.open = panel
+    app.seek(850)
+    app.run(max_frames=1)
+    target = next(p for p in app.last_frame.pax if p.kind == "wait")
+    r = app.controls.picture
+    _mouse(app, ("down", (r.x + target.x * r.w / 1920, r.y + target.y * r.h / 1080)), ("up", (0, 0)))
+    assert app.selected == target.index
+
+
+def test_the_bar_plays_seeks_and_changes_speed(window):
+    app = window
+    _mouse(app, ("down", (100, 1135)), ("up", (100, 1135)))
+    assert not app.paused
+    app.paused = True
+    _mouse(app, ("down", (404, 1135)), ("move", (654, 1135)), ("up", (654, 1135)))     # drag to the middle of the timeline
+    assert app.t == pytest.approx(app.view.end_time / 2, rel=0.01)
+    speed = app.speed
+    _mouse(app, ("down", (1200, 1135)), ("up", (1200, 1135)))
+    assert app.speed > speed
+    _mouse(app, ("down", (1045, 1135)), ("up", (1045, 1135)))
+    assert app.speed == speed
+
+
+def test_choosing_a_scenario_with_the_mouse(window):
+    app = window
+    app.seek(700)
+    _mouse(app, ("down", (1800, 1135)), ("up", (1800, 1135)))          # Réglages
+    assert app.controls.open
+    _mouse(app, ("down", (1600, 86)), ("up", (1600, 86)))              # the list
+    _mouse(app, ("down", (1600, 122 + 6 + 62 * 5 + 20)), ("up", (0, 0)))
+    assert app.experiment.name == "s5_two_flights_two_belts"
+    assert len(app.scene.flights) == 2 and len(app.scene.layout.stadium) == 2
+    assert app.t == 700 and not app.controls.listing                   # same moment of the run
+
+
+def _row(app, path):
+    """Height of a setting in the panel."""
+    rows = app.experiment.settings
+    gap = min(62, 800 // len(rows))
+    return 162 + gap * [s.path for s in rows].index(path) + gap // 2
+
+
+def test_changing_a_setting_runs_the_engine_again(window):
+    app = window
+    app.controls.open = True
+    app.run(max_frames=1)
+    y = _row(app, "ramp.agents")
+    _mouse(app, ("down", (1764, y)), ("up", (1764, y)))                # +
+    assert app.experiment.config.ramp.agents == 4 and app.experiment.modified
+    # exactly what `baggage run` gives for the same configuration
+    from baggage.experiment import with_param
+
+    expected = simulate(with_param(load_config(BASELINE), "ramp.agents", 4))
+    assert app.trace.events.equals(expected.events)
+    assert app.results["carousel_wait_mean"] < app.results_ref["carousel_wait_mean"]
+
+
+def test_a_slider_runs_once_when_released(window, monkeypatch):
+    app = window
+    app.controls.open = True
+    app.run(max_frames=1)
+    runs = []
+    run = app.experiment.run
+    monkeypatch.setattr(app.experiment, "run", lambda: runs.append(1) or run())
+    y = _row(app, "passport.booths")
+    _mouse(app, ("down", (1650, y)), *[("move", (x, y)) for x in range(1655, 1760, 10)])
+    assert not runs and app.controls._pending
+    _mouse(app, ("up", (1760, y)))
+    assert len(runs) == 1 and app.experiment.config.passport.booths == 12
+    app.reset()
+    assert app.experiment.config.passport.booths == 6 and not app.experiment.modified
+
+
+def test_compare_with_the_baseline(window):
+    app = window
+    app.choose("s6_fast_passport")
+    app.toggle_compare()
+    app.draw(None)
+    a, b = app.view.scenes
+    assert a.trace.meta["scenario"] == "baseline" and b.trace.meta["scenario"] == "s6_fast_passport"
+    assert a.trace.meta["seed"] == b.trace.meta["seed"]                # paired: same random draw
+    app.toggle_compare()
+    app.draw(None)
+
+
+def test_every_setting_works_at_both_ends(window):
+    """No value of the panel may break the engine or the drawing, even with two flights."""
+    app = window
+    app.controls.open = True
+    for name in ("s4_two_flights_same_belt", "s5_two_flights_two_belts"):
+        for end in ("lo", "hi"):
+            app.choose(name)
+            for s in app.experiment.settings:
+                app.change(s, getattr(s, end))
+            app.seek(1200)
+            for _ in range(2):
+                app.draw(None)
+                app.show()
+                app.toggle_compare()
+    app.choose("s7_slow_passport")
+    by = {s.path: s for s in app.experiment.settings}
+    app.change(by["passport.booths"], 1)
+    app.change(by["passport.service"], 120)
+    assert not app.completed                                           # 3 h are not enough: said in the panel
+    app.show()
+
+
+def test_opening_a_saved_trace_shows_its_settings(tmp_path):
+    from baggage.experiment import with_param
+
+    cfg = with_param(load_config(BASELINE), "carts.count", 5)
+    app = _app(simulate(cfg, seed=9).save(tmp_path / "t.parquet"))
+    assert app.experiment.config.carts.count == 5 and app.experiment.config.seed == 9
+    assert app.experiment.modified and app.experiment.run().events.equals(app.trace.events)

@@ -107,6 +107,8 @@ baggage-sim/
 │   ├── interpolate.py     # entity position at time t, from the trace
 │   ├── sprites.py         # icons: aircraft, tractor, suitcase, person
 │   ├── render.py          # drawing: the map, then everything that moves
+│   ├── settings.py        # scenario and settings of the window, new runs
+│   ├── controls.py        # mouse controls: bar, settings panel, results
 │   ├── hud.py             # clock, counters, captions, introduction, curves
 │   └── assets/            # fonts (e.g. Inter), optional icons
 ├── dashboard/
@@ -495,7 +497,16 @@ Goal: someone who has never seen the animation can tell, in 5 seconds, where the
 - **Drawing-only durations:** a picked bag slides to its owner in 9 s, then the owner walks out in 70 s, pulling it.
 - **Bar:** clock, title, three counters. At each key moment a caption replaces the title for 3 s of real time (aircraft arrived, first bags, peak with its exact number, last bag). « Attente moyenne » is the mean wait so far of the passengers who reached the belt; it ends at the KPI. The split screen keeps the accumulated wait per passenger, for the reason given in §6.7b.
 - **Introduction:** for the first 5 s of a replay, arrows name the zones.
-- **Text:** one 1920 × 1080 canvas for the window, the screenshots and the videos; no text under 24 px (18 px once shown in a window 1440 px wide).
+- **Text:** one 1920 × 1080 canvas for the window, the screenshots and the videos; no text under 24 px. The window opens centred, at a size that fits the screen, can be moved and resized, and the picture is scaled to it.
+
+### 6.9 Scenario and settings in the simulation window
+
+- `baggage viz` opens the window without a trace file: it simulates the baseline. `--trace` still opens a saved run, with its own settings.
+- **Bar** (under the picture): play, start, timeline (click or drag), speed, Comparer, Courbes, Foule, Aide, Réglages.
+- **Panel** (Réglages or Tab): the ten scenarios, then every setting as − / slider / +. The picture is reduced to 1280 × 720 while the panel is open, so nothing hides it; its text is then smaller than 24 px.
+- A change runs the engine again (about 10 ms) and the window stays at the same simulated time. A slider runs it once, when released. Same configuration + same seed = the trace of `baggage run` (tested).
+- The results compare this run with the baseline under the same random draw. It is one replication: the window says so, and the 40-replication comparisons of §7 remain the evidence.
+- `viz/settings.py` has the settings and runs the engine, without drawing; `viz/controls.py` draws the bar and the panel and handles the mouse. Videos and report images do not have the bar.
 
 ## 7. Experiments and statistics
 

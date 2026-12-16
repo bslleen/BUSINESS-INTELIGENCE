@@ -58,8 +58,8 @@ LABELS = {
         "chart_queue": "File du passeport",
         "fps": "IPS",
         "highlight": "Vol {flight} en évidence",
-        "keys": "Espace : pause   ·   Flèches : avancer, vitesse   ·   Clic : un passager   ·   C : courbes   ·   "
-                "H : densité   ·   1 à 4 : un vol   ·   I : aide",
+        "keys": "Espace : pause   ·   Flèches : avancer, vitesse   ·   Clic : un passager   ·   Tab : réglages   ·   "
+                "1 à 4 : un vol",
         "bag_1": "1 bagage",
         "priority_pax": "prioritaire",
         "no_bags": "sans bagage",
@@ -116,8 +116,8 @@ LABELS = {
         "chart_queue": "Passport queue",
         "fps": "FPS",
         "highlight": "Flight {flight} highlighted",
-        "keys": "Space: pause   ·   Arrows: seek, speed   ·   Click: a passenger   ·   C: charts   ·   "
-                "H: density   ·   1 to 4: one flight   ·   I: help",
+        "keys": "Space: pause   ·   Arrows: seek, speed   ·   Click: a passenger   ·   Tab: settings   ·   "
+                "1 to 4: one flight",
         "bag_1": "1 bag",
         "priority_pax": "priority",
         "no_bags": "no bags",

@@ -314,13 +314,14 @@ class Renderer:
         # names of the two halves, on the ground
         one = not lay.two
         if not compact:
-            blit_text(surf, f, L["airside"], (R.right - 40, R.y + 26) if one else (R.cx, R.y + 62), 44, (150, 158, 172), True,
+            many = lay.carts_per_flight > 4                                  # the bays need the room: ③ goes up, beside ②
+            blit_text(surf, f, L["airside"], (R.right - 40, R.y + 26) if one else (R.cx + 240 * many, R.y + 62), 44, (150, 158, 172), True,
                       "topright" if one else "midtop")
         else:
             a, b = lay.corridor[self.scene.flights[0]["id"]][-1][0] + 20 * k, next(iter(lay.entrance_x.values())) - lay.belt_w
             r = blit_text(surf, f, L["airside"], ((a + b) / 2 + 12, w.y + w.h / 2), 24, (190, 198, 210), True, "center")
             pygame.draw.polygon(surf, (190, 198, 210), [(r.x - 26, w.y + 23), (r.x - 8, w.y + 23), (r.x - 17, w.y + 9)])
-        x = lay.zones["passport"].right + 30 * lay.two if not compact else next(iter(lay.entrance_x.values())) + lay.belt_w / 2
+        x = lay.zones["passport"].right + 30 * lay.two if not compact and len(lay.stadium) == 1 else next(iter(lay.entrance_x.values())) + lay.belt_w / 2
         blit_text(surf, f, L["hall"], (x + 18 * k, hall.y + 12), 34 if not compact else 24, (128, 124, 112), True)
 
         # ① Avion  ② Déchargement  ③ Transport
@@ -331,7 +332,10 @@ class Renderer:
             y = R.y + (34 * max(k, .8) if one else 84)                       # with two flights, below the corridor
             step_title(surf, f, 1, L["z1"], (st["nose"] + 10 * k, y), size=size)
             step_title(surf, f, 2, L["z2"], (x_bays - 10 * k, y), size=size)
-            step_title(surf, f, 3, L["z3"], (x_bays + 180 * k, lay.lane_back - 52 * k), size=size)
+            if lay.two and lay.carts_per_flight > 4:
+                step_title(surf, f, 3, L["z3"], (st["bays"][-1] + 50, y), size=size)
+            else:
+                step_title(surf, f, 3, L["z3"], (max(x_bays + 180 * k, st["bays"][-1] + 36 * k), lay.lane_back - 52 * k), size=size)
         else:                                                                 # two aircraft in a half screen
             y = R.y + 60
             for n, key in ((1, "z1"), (2, "z2"), (3, "z3")):
@@ -511,7 +515,7 @@ class Renderer:
                 y += 38
                 scale(j, st.cx - 46, y)
                 blit_text(surf, f, f"{5 * j} min", (st.cx - 26, y), 24, INK, anchor="midleft")
-        elif compact:
+        elif compact or st.half_w < 400:
             for j in range(5):
                 scale(j, st.cx + (j - 2) * 26, y + 36)
             blit_text(surf, f, "0 min", (st.cx - 72, y + 36), 24, INK, anchor="midright")
@@ -544,6 +548,9 @@ class Renderer:
             if n >= 4:
                 _, y = lay.feeder(cid)[0]
                 x = (lay.hall_pile(cid, 0)[0] + lay.hall_pile(cid, 7)[0]) / 2
+                if lay.pile_aside(cid):                                     # below it, not over the aircraft
+                    tag(surf, self.fonts, L["pile_n"].format(n=n), (x, y + 24), fill=(15, 23, 42), alpha=220)
+                    continue
                 rows = (min(n, lay.HALL_PILE_MAX) - 1) // 8
                 tag(surf, self.fonts, L["pile_n" if not lay.compact else "pile_short"].format(n=n),
                     (x, y - (86 + rows * 17) * k - 14), fill=(15, 23, 42), alpha=220)
@@ -567,6 +574,9 @@ class Renderer:
         y = p.y - 26 * k - 14 - h if above else p.y + 24 * k + 12
         y = min(max(y, hall.y + 4), hall.bottom - h - 4)
         box = pygame.Rect(x, y, w, h)
+        sign = pygame.Rect(self._exit_pos, self._exit_sign.get_size())
+        if box.colliderect(sign):
+            box.right = max(sign.left - 8, int(p.x) + 24)
         ty = box.bottom - 1 if above else box.top + 1
         pygame.draw.polygon(surf, (255, 255, 255), [(p.x - 13, ty), (p.x + 13, ty), (p.x, p.y + (-17 if above else 17) * k)])
         pygame.draw.rect(surf, (255, 255, 255), box.inflate(6, 6), border_radius=11)
